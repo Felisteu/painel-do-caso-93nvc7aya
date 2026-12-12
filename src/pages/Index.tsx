@@ -22,7 +22,7 @@ type Dashboard = {
   audiencias: Linha[]
   movimentacoes: Linha[]
   totais: { prazos: number; audiencias: number; movimentacoes: number }
-  fontes_ok: Record<string, boolean>
+  erro_fonte: Record<string, string>
 }
 
 function Bloco({
@@ -30,12 +30,14 @@ function Bloco({
   icone,
   linhas,
   vazio,
+  erroFonte,
   tom,
 }: {
   titulo: string
   icone: React.ReactNode
   linhas: Linha[]
   vazio: string
+  erroFonte?: string
   tom: 'ambar' | 'marinho' | 'verde'
 }) {
   const navigate = useNavigate()
@@ -58,7 +60,15 @@ function Bloco({
         </CardTitle>
       </CardHeader>
       <CardContent className="pt-0">
-        {linhas.length === 0 ? (
+        {erroFonte ? (
+          <div className="rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-xs">
+            <p className="font-medium">Não consegui ler esta fonte.</p>
+            <p className="mt-0.5 text-muted-foreground">{erroFonte}</p>
+            <p className="mt-1 text-muted-foreground">
+              Isto não significa que não há nada — significa que o número não foi lido.
+            </p>
+          </div>
+        ) : linhas.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{vazio}</p>
         ) : (
           <ul className="divide-y">
@@ -160,35 +170,55 @@ export default function Dashboard() {
       )}
 
       {dados && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Bloco
-            titulo="Prazos próximos"
-            icone={<FileWarning size={18} />}
-            linhas={dados.prazos}
-            vazio="Nenhum prazo vencendo nos próximos 30 dias."
-            tom="ambar"
-          />
-          <Bloco
-            titulo="Audiências e perícias"
-            icone={<CalendarDays size={18} />}
-            linhas={dados.audiencias}
-            vazio="Nenhuma audiência marcada nos próximos 60 dias."
-            tom="marinho"
-          />
-          <Bloco
-            titulo="Movimentações que pedem atenção"
-            icone={<AlertTriangle size={18} />}
-            linhas={dados.movimentacoes}
-            vazio="Nenhuma publicação exigindo providência."
-            tom="verde"
-          />
+        <div className="space-y-4">
+          {Object.values(dados.erro_fonte || {}).some(Boolean) && (
+            <div className="flex items-start gap-2 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-sm">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[hsl(var(--chart-3))]" />
+              <div>
+                <p className="font-medium">Há fonte sem leitura agora.</p>
+                <p className="text-xs text-muted-foreground">
+                  Cada bloco abaixo diz qual é. Nenhum número aqui foi inventado.
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="grid gap-4 md:grid-cols-3">
+            <Bloco
+              titulo="Prazos próximos"
+              icone={<FileWarning size={18} />}
+              linhas={dados.prazos}
+              vazio="Nenhum prazo vencendo nos próximos 30 dias."
+              erroFonte={dados.erro_fonte?.prazos}
+              tom="ambar"
+            />
+            <Bloco
+              titulo="Audiências e perícias"
+              icone={<CalendarDays size={18} />}
+              linhas={dados.audiencias}
+              vazio="Nenhuma audiência marcada nos próximos 60 dias."
+              erroFonte={dados.erro_fonte?.audiencias}
+              tom="marinho"
+            />
+            <Bloco
+              titulo="Movimentações que pedem atenção"
+              icone={<AlertTriangle size={18} />}
+              linhas={dados.movimentacoes}
+              vazio="Nenhuma publicação exigindo providência."
+              erroFonte={dados.erro_fonte?.publicacoes}
+              tom="verde"
+            />
+          </div>
         </div>
       )}
 
       <p className="mt-6 text-xs text-muted-foreground">
         Prazos e audiências vêm da Gestão de Prazos e da Gestão de Audiências; publicações, da
         Central de Publicações; partes e telefone, do Hub de Cadastros. Esta tela só lê as fontes e
-        não altera nada nelas.
+        não altera nada nelas. Ver{' '}
+        <Link to="/buscar" className="text-primary hover:underline">
+          busca de processos
+        </Link>
+        .
       </p>
     </div>
   )

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T21:51:47.682Z",
+  "generatedAt": "2026-12-12T22:00:32.996Z",
   "collections": [
     {
       "name": "users",
@@ -8,7 +8,7 @@
         "list": "id = @request.auth.id",
         "view": "id = @request.auth.id",
         "create": "",
-        "update": "id = @request.auth.id",
+        "update": "id = @request.auth.id && @request.body.nivel:changed = false",
         "delete": "id = @request.auth.id"
       },
       "fields": [
@@ -29,19 +29,383 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        },
+        {
+          "name": "nivel",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Admin",
+            "Advogado",
+            "Assistente"
+          ]
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_tokenKey__pb_users_auth_` ON `users` (`tokenKey`)",
         "CREATE UNIQUE INDEX `idx_email__pb_users_auth_` ON `users` (`email`) WHERE `email` != ''"
+      ]
+    },
+    {
+      "name": "painel_resumos",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
+        "update": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
+        "delete": "@request.auth.nivel = 'Admin'"
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "fase_caso",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "o_que_mudou",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proxima_providencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proxima_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "em_discussao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "o_que_aconteceu",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "o_que_pendente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fontes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"
+      ]
+    },
+    {
+      "name": "painel_anotacoes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
+        "update": null,
+        "delete": "@request.auth.nivel = 'Admin'"
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "Fato informado",
+            "Preferência do cliente",
+            "Decisão confirmada"
+          ]
+        },
+        {
+          "name": "texto",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "autor_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "autor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_painel_anot_cnj ON painel_anotacoes (cnj)",
+        "CREATE INDEX idx_painel_anot_tipo ON painel_anotacoes (tipo)"
+      ]
+    },
+    {
+      "name": "painel_restrito",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.nivel = 'Admin'",
+        "view": "@request.auth.nivel = 'Admin'",
+        "create": "@request.auth.nivel = 'Admin'",
+        "update": "@request.auth.nivel = 'Admin'",
+        "delete": "@request.auth.nivel = 'Admin'"
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "texto",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "autor_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "autor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"
+      ]
+    },
+    {
+      "name": "painel_linha_tempo",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.nivel = 'Admin'"
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "Publicação",
+            "Audiência",
+            "Prazo",
+            "Peça",
+            "Anotação",
+            "Outro"
+          ]
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "detalhe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_app",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grupo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "chave_unica",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_painel_linha_chave ON painel_linha_tempo (chave_unica)",
+        "CREATE INDEX idx_painel_linha_cnj ON painel_linha_tempo (cnj)",
+        "CREATE INDEX idx_painel_linha_data ON painel_linha_tempo (data)"
       ]
     }
   ]

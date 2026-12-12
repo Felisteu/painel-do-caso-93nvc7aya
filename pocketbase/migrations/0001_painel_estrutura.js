@@ -28,9 +28,10 @@ migrate(
         }),
       )
     }
-    // ninguém muda o próprio nível pela API
-    users.updateRule =
-      'id = @request.auth.id && @request.body.nivel:changed = false && @request.body.perfil:changed = false'
+    // ninguém muda o próprio nível pela API (`nivel` é o único campo de
+    // permissão que existe nesta coleção — `perfil` não existe aqui, e citá-lo
+    // numa regra derruba a migração inteira)
+    users.updateRule = 'id = @request.auth.id && @request.body.nivel:changed = false'
     app.save(users)
 
     // ---------- resumo oficial do caso ----------

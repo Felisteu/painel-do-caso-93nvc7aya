@@ -1,22 +1,11 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import {
-  Copy,
-  ExternalLink,
-  Phone,
-  Lock,
-  FileText,
-  CalendarDays,
-  Gavel,
-  Plus,
-  AlertTriangle,
-} from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Copy, ExternalLink, Phone, Lock, FileText, Plus, AlertTriangle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogContent,
@@ -40,6 +29,7 @@ type Caso = {
   nivel: string
   cnj: string
   cnj_formatado: string
+  erro_fonte?: Record<string, string>
   processo: {
     status: string
     fase: string
@@ -49,7 +39,7 @@ type Caso = {
     tipo_acao: string
     valor_causa: number
     distribuicao: string
-  }
+  } | null
   cliente: { id: string; nome: string; telefone: string; polo: string } | null
   adverso: { id: string; nome: string } | null
   prazos: {
@@ -126,7 +116,7 @@ const dinheiro = (v: number) =>
 
 export default function Caso() {
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const params = new URLSearchParams(window.location.search)
   const cnj = (params.get('cnj') || '').replace(/\D/g, '')
   const aba = params.get('aba') || 'caso'
 
@@ -228,14 +218,48 @@ export default function Caso() {
     )
   }
 
-  const proximoPrazo = caso.prazos
+  const proximoPrazo = [...caso.prazos]
     .filter(
       (p) => p.status !== 'Concluído' && p.status !== 'Protocolado' && p.status !== 'Cancelado',
     )
     .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0]
-  const proximaAud = caso.audiencias
-    .filter((a) => a.data_hora.slice(0, 10) >= new Date().toISOString().slice(0, 10))
+  const hoje = new Date().toISOString().slice(0, 10)
+  const proximaAud = [...caso.audiencias]
+    .filter((a) => a.data_hora.slice(0, 10) >= hoje)
     .sort((a, b) => a.data_hora.localeCompare(b.data_hora))[0]
+
+  const errosDeFonte = Object.entries(caso.erro_fonte || {}).filter(([, v]) => !!v)
+
+  const linhaDoTempo = [
+    ...caso.publicacoes.map((p) => ({
+      data: p.data,
+      tipo: 'Publicação',
+      titulo: p.tipo || 'Publicação',
+      detalhe: p.status,
+      url: p.url,
+    })),
+    ...caso.audiencias.map((a) => ({
+      data: a.data_hora.slice(0, 10),
+      tipo: 'Audiência',
+      titulo: (a.tipo || 'Audiência') + ' · ' + a.data_hora,
+      detalhe: a.modalidade,
+      url: a.url,
+    })),
+    ...caso.prazos.map((p) => ({
+      data: p.vencimento,
+      tipo: 'Prazo',
+      titulo: 'Prazo: ' + (p.descricao || ''),
+      detalhe: p.status,
+      url: p.url,
+    })),
+    ...caso.anotacoes.map((a) => ({
+      data: a.criado.slice(0, 10),
+      tipo: 'Anotação',
+      titulo: a.tipo,
+      detalhe: a.texto.slice(0, 160),
+      url: '',
+    })),
+  ].sort((a, b) => String(b.data).localeCompare(String(a.data)))
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
@@ -248,8 +272,8 @@ export default function Caso() {
               <span className="font-normal text-muted-foreground"> × {caso.adverso.nome}</span>
             )}
           </h1>
-          <Badge variant="outline">{caso.processo.status || 'sem status'}</Badge>
-          {caso.processo.fase && <Badge variant="secondary">{caso.processo.fase}</Badge>}
+          <Badge variant="outline">{caso.processo?.status || 'sem status'}</Badge>
+          {caso.processo?.fase && <Badge variant="secondary">{caso.processo.fase}</Badge>}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -258,9 +282,9 @@ export default function Caso() {
             <Copiar texto={caso.cnj_formatado} rotulo="CNJ" />
           </span>
           <span>
-            {caso.processo.vara || 'vara não informada'}
-            {caso.processo.comarca ? ' · ' + caso.processo.comarca : ''}
-            {caso.processo.tribunal ? ' · ' + caso.processo.tribunal : ''}
+            {caso.processo?.vara || 'vara não informada'}
+            {caso.processo?.comarca ? ' · ' + caso.processo.comarca : ''}
+            {caso.processo?.tribunal ? ' · ' + caso.processo.tribunal : ''}
           </span>
           {caso.cliente?.telefone ? (
             <span className="flex items-center gap-1">
@@ -272,6 +296,26 @@ export default function Caso() {
           )}
         </div>
       </div>
+
+      {errosDeFonte.length > 0 && (
+        <div className="mb-4 flex items-start gap-2 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-sm">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[hsl(var(--chart-3))]" />
+          <div>
+            <p className="font-medium">Parte do caso não pôde ser lida agora.</p>
+            <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+              {errosDeFonte.map(([fonte, msg]) => (
+                <li key={fonte}>
+                  <span className="font-medium">{fonte}</span>: {msg}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-muted-foreground">
+              O que aparece abaixo é o que foi possível ler — bloco vazio aqui não significa
+              &ldquo;nada existe&rdquo;.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* destacados */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
@@ -305,15 +349,18 @@ export default function Caso() {
                   {proximaAud.modalidade ? ' · ' + proximaAud.modalidade : ''}
                 </p>
                 <p className="text-sm font-semibold">{proximaAud.data_hora}</p>
-                {(proximaAud.link || proximaAud.endereco) && (
+                {proximaAud.link && (
                   <a
-                    href={proximaAud.link || undefined}
+                    href={proximaAud.link}
                     target="_blank"
                     rel="noreferrer"
                     className="text-xs text-primary underline-offset-2 hover:underline"
                   >
-                    {proximaAud.link ? 'abrir a sala' : proximaAud.endereco}
+                    abrir a sala
                   </a>
+                )}
+                {!proximaAud.link && proximaAud.endereco && (
+                  <p className="text-xs text-muted-foreground">{proximaAud.endereco}</p>
                 )}
               </>
             ) : (
@@ -324,7 +371,7 @@ export default function Caso() {
       </div>
 
       <Tabs value={aba} onValueChange={(v) => navigate('/caso?cnj=' + cnj + '&aba=' + v)}>
-        <TabsList>
+        <TabsList className="flex-wrap">
           <TabsTrigger value="caso">Visão do caso</TabsTrigger>
           <TabsTrigger value="resumo">Resumo</TabsTrigger>
           <TabsTrigger value="linha">Linha do tempo</TabsTrigger>
@@ -336,7 +383,6 @@ export default function Caso() {
           )}
         </TabsList>
 
-        {/* ---- visão do caso ---- */}
         <TabsContent value="caso" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-2">
@@ -345,15 +391,15 @@ export default function Caso() {
             <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
               <p>
                 <span className="text-muted-foreground">Ação: </span>
-                {caso.processo.tipo_acao || '—'}
+                {caso.processo?.tipo_acao || '—'}
               </p>
               <p>
                 <span className="text-muted-foreground">Valor da causa: </span>
-                {dinheiro(caso.processo.valor_causa)}
+                {dinheiro(caso.processo?.valor_causa || 0)}
               </p>
               <p>
                 <span className="text-muted-foreground">Distribuição: </span>
-                {caso.processo.distribuicao || '—'}
+                {caso.processo?.distribuicao || '—'}
               </p>
               <p>
                 <span className="text-muted-foreground">Polo do cliente: </span>
@@ -469,11 +515,10 @@ export default function Caso() {
           </Card>
         </TabsContent>
 
-        {/* ---- resumo oficial ---- */}
         <TabsContent value="resumo" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-base">Resumo do caso</CardTitle>
                 {caso.resumo && (
                   <span className="text-xs text-muted-foreground">
@@ -524,14 +569,14 @@ export default function Caso() {
                   {caso.anotacoes.length > 0 && (
                     <div className="space-y-2 border-t pt-3">
                       <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                        Lançado por advogado ({caso.anotacoes.length})
+                        Lançado no resumo ({caso.anotacoes.length})
                       </p>
                       {caso.anotacoes.map((a) => (
                         <div
                           key={a.id}
                           className="rounded border-l-2 border-primary/40 bg-muted/40 p-2"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="outline" className="text-[10px]">
                               {a.tipo}
                             </Badge>
@@ -550,52 +595,25 @@ export default function Caso() {
           </Card>
         </TabsContent>
 
-        {/* ---- linha do tempo ---- */}
         <TabsContent value="linha" className="mt-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Linha do tempo</CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
-              <ul className="divide-y text-sm">
-                {[
-                  ...caso.publicacoes.map((p) => ({
-                    data: p.data,
-                    titulo: p.tipo || 'Publicação',
-                    detalhe: p.status,
-                    url: p.url,
-                    tipo: 'Publicação',
-                  })),
-                  ...caso.audiencias.map((a) => ({
-                    data: a.data_hora.slice(0, 10),
-                    titulo: (a.tipo || 'Audiência') + ' · ' + a.data_hora,
-                    detalhe: a.modalidade,
-                    url: a.url,
-                    tipo: 'Audiência',
-                  })),
-                  ...caso.prazos.map((p) => ({
-                    data: p.vencimento,
-                    titulo: 'Prazo: ' + (p.descricao || ''),
-                    detalhe: p.status,
-                    url: p.url,
-                    tipo: 'Prazo',
-                  })),
-                  ...caso.anotacoes.map((a) => ({
-                    data: a.criado.slice(0, 10),
-                    titulo: a.tipo,
-                    detalhe: a.texto.slice(0, 160),
-                    url: '',
-                    tipo: 'Anotação',
-                  })),
-                ]
-                  .sort((a, b) => String(b.data).localeCompare(String(a.data)))
-                  .map((e, i) => (
+              {linhaDoTempo.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">
+                  Nenhum marco registrado para este caso.
+                </p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {linhaDoTempo.map((e, i) => (
                     <li key={i} className="flex gap-3 py-2">
                       <span className="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">
                         {e.data || '—'}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Badge variant="secondary" className="text-[10px]">
                             {e.tipo}
                           </Badge>
@@ -615,12 +633,12 @@ export default function Caso() {
                       </div>
                     </li>
                   ))}
-              </ul>
+                </ul>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
-        {/* ---- peças ---- */}
         <TabsContent value="pecas" className="mt-4">
           <Card>
             <CardHeader className="pb-2">
@@ -633,7 +651,7 @@ export default function Caso() {
                 </p>
               ) : (
                 <ul className="divide-y text-sm">
-                  {caso.pecas
+                  {[...caso.pecas]
                     .sort((a, b) => a.ordem - b.ordem)
                     .map((p) => (
                       <li key={p.id_pje} className="flex items-center gap-3 py-2">
@@ -653,7 +671,6 @@ export default function Caso() {
           </Card>
         </TabsContent>
 
-        {/* ---- observações restritas: só Admin ---- */}
         {caso.nivel === 'Admin' && (
           <TabsContent value="restrito" className="mt-4">
             <Card className="border-[hsl(var(--chart-3))]/40">
@@ -665,8 +682,8 @@ export default function Caso() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs text-muted-foreground">
-                  Só o administrador vê este bloco. Ele não aparece para advogado, assistente nem em
-                  qualquer resposta deste app.
+                  Só o administrador vê este bloco. Ele não aparece para advogado nem para
+                  assistente, e uma sessão de outro nível não recebe este conteúdo do servidor.
                 </p>
                 <Textarea
                   value={textoRestrito}
