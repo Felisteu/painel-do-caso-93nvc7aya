@@ -1,12 +1,195 @@
-/* Home Page - Replace this page layout, components, content, behavior with what you want and translate to the language of the user */
-const Index = () => {
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { AlertTriangle, CalendarDays, FileWarning, Search } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import pb from '@/lib/pocketbase/client'
+import { chamar } from '@/lib/painel'
+
+type Linha = {
+  cnj: string
+  parte: string
+  quando: string
+  motivo: string
+  tipo: string
+  origem: string
+}
+
+type Dashboard = {
+  prazos: Linha[]
+  audiencias: Linha[]
+  movimentacoes: Linha[]
+  totais: { prazos: number; audiencias: number; movimentacoes: number }
+  fontes_ok: Record<string, boolean>
+}
+
+function Bloco({
+  titulo,
+  icone,
+  linhas,
+  vazio,
+  tom,
+}: {
+  titulo: string
+  icone: React.ReactNode
+  linhas: Linha[]
+  vazio: string
+  tom: 'ambar' | 'marinho' | 'verde'
+}) {
+  const navigate = useNavigate()
+  const cor =
+    tom === 'ambar'
+      ? 'text-[hsl(var(--chart-3))]'
+      : tom === 'verde'
+        ? 'text-[hsl(var(--chart-2))]'
+        : 'text-primary'
+
   return (
-    <div className="container mx-auto py-8 px-4">
-      <h1 className="text-3xl font-bold mb-6">
-        This is a example page ready to be rewritten with your own content
-      </h1>
-    </div>
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span className={cor}>{icone}</span>
+          {titulo}
+          <Badge variant="secondary" className="ml-auto font-normal">
+            {linhas.length}
+          </Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {linhas.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">{vazio}</p>
+        ) : (
+          <ul className="divide-y">
+            {linhas.map((l, i) => (
+              <li key={l.tipo + l.origem + i}>
+                <button
+                  onClick={() => navigate('/caso?cnj=' + l.cnj)}
+                  className="flex w-full flex-col gap-0.5 py-2.5 text-left hover:bg-accent/50"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium">
+                      {l.parte || 'Parte não identificada'}
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {l.quando}
+                    </span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">{l.motivo}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
-export default Index
+export default function Dashboard() {
+  const navigate = useNavigate()
+  const [dados, setDados] = useState<Dashboard | null>(null)
+  const [erro, setErro] = useState('')
+  const [termo, setTermo] = useState('')
+
+  useEffect(() => {
+    if (!pb.authStore.isValid) {
+      navigate('/login', { replace: true })
+      return
+    }
+    ;(async () => {
+      try {
+        setDados(await chamar<Dashboard>('/backend/v1/painel/dashboard'))
+      } catch (e) {
+        setErro(e instanceof Error ? e.message : String(e))
+      }
+    })()
+  }, [navigate])
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <div className="mb-5">
+        <h1 className="text-2xl font-semibold tracking-tight">O que pede atenção</h1>
+        <p className="text-sm text-muted-foreground">
+          Todos os processos do escritório. Clique numa linha para abrir o caso.
+        </p>
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (termo.trim().length >= 3) navigate('/buscar?q=' + encodeURIComponent(termo.trim()))
+        }}
+        className="mb-6 flex gap-2"
+      >
+        <div className="relative flex-1">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            size={16}
+          />
+          <Input
+            value={termo}
+            onChange={(e) => setTermo(e.target.value)}
+            placeholder="CNJ (com ou sem máscara), nome do cliente ou do adverso"
+            className="pl-9"
+          />
+        </div>
+        <Button type="submit" disabled={termo.trim().length < 3}>
+          Buscar
+        </Button>
+      </form>
+
+      {erro && (
+        <div className="mb-4 flex items-start gap-2 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-sm">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[hsl(var(--chart-3))]" />
+          <div>
+            <p className="font-medium">Não foi possível montar o painel.</p>
+            <p className="text-muted-foreground">{erro}</p>
+          </div>
+        </div>
+      )}
+
+      {!dados && !erro && (
+        <div className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Card key={i} className="h-64 animate-pulse bg-muted/40" />
+          ))}
+        </div>
+      )}
+
+      {dados && (
+        <div className="grid gap-4 md:grid-cols-3">
+          <Bloco
+            titulo="Prazos próximos"
+            icone={<FileWarning size={18} />}
+            linhas={dados.prazos}
+            vazio="Nenhum prazo vencendo nos próximos 30 dias."
+            tom="ambar"
+          />
+          <Bloco
+            titulo="Audiências e perícias"
+            icone={<CalendarDays size={18} />}
+            linhas={dados.audiencias}
+            vazio="Nenhuma audiência marcada nos próximos 60 dias."
+            tom="marinho"
+          />
+          <Bloco
+            titulo="Movimentações que pedem atenção"
+            icone={<AlertTriangle size={18} />}
+            linhas={dados.movimentacoes}
+            vazio="Nenhuma publicação exigindo providência."
+            tom="verde"
+          />
+        </div>
+      )}
+
+      <p className="mt-6 text-xs text-muted-foreground">
+        Prazos e audiências vêm da Gestão de Prazos e da Gestão de Audiências; publicações, da
+        Central de Publicações; partes e telefone, do Hub de Cadastros. Esta tela só lê as fontes e
+        não altera nada nelas.
+      </p>
+    </div>
+  )
+}

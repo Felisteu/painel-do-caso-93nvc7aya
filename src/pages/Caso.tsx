@@ -1,0 +1,746 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  Copy,
+  ExternalLink,
+  Phone,
+  Lock,
+  FileText,
+  CalendarDays,
+  Gavel,
+  Plus,
+  AlertTriangle,
+} from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import pb from '@/lib/pocketbase/client'
+import { chamar } from '@/lib/painel'
+
+type Caso = {
+  nivel: string
+  cnj: string
+  cnj_formatado: string
+  processo: {
+    status: string
+    fase: string
+    vara: string
+    comarca: string
+    tribunal: string
+    tipo_acao: string
+    valor_causa: number
+    distribuicao: string
+  }
+  cliente: { id: string; nome: string; telefone: string; polo: string } | null
+  adverso: { id: string; nome: string } | null
+  prazos: {
+    id: string
+    descricao: string
+    status: string
+    vencimento: string
+    nosso_prazo: string
+    url: string
+  }[]
+  audiencias: {
+    id: string
+    tipo: string
+    modalidade: string
+    data_hora: string
+    status: string
+    link: string
+    endereco: string
+    ata: string
+    url: string
+  }[]
+  publicacoes: {
+    id: string
+    tipo: string
+    data: string
+    status: string
+    exige_providencia: boolean
+    prazo_gerado: boolean
+    resumo: string
+    url: string
+  }[]
+  pecas: { id_pje: string; peca: string; ordem: number; estado: string }[]
+  resumo: {
+    fase_caso: string
+    o_que_mudou: string
+    proxima_providencia: string
+    proxima_data: string
+    em_discussao: string
+    o_que_aconteceu: string
+    o_que_pendente: string
+    estado: string
+    atualizado_em: string
+    atualizado_por: string
+  } | null
+  anotacoes: { id: string; tipo: string; texto: string; autor: string; criado: string }[]
+  restritas: { id: string; texto: string; autor: string; criado: string }[]
+}
+
+function Copiar({ texto, rotulo }: { texto: string; rotulo: string }) {
+  const [ok, setOk] = useState(false)
+  if (!texto) return null
+  return (
+    <button
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(texto)
+          setOk(true)
+          setTimeout(() => setOk(false), 1500)
+        } catch {
+          setOk(false)
+        }
+      }}
+      title={'Copiar ' + rotulo}
+      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+    >
+      <Copy size={12} />
+      {ok ? 'copiado' : 'copiar'}
+    </button>
+  )
+}
+
+const dinheiro = (v: number) =>
+  v ? v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'
+
+export default function Caso() {
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const cnj = (params.get('cnj') || '').replace(/\D/g, '')
+  const aba = params.get('aba') || 'caso'
+
+  const [caso, setCaso] = useState<Caso | null>(null)
+  const [erro, setErro] = useState('')
+  const [carregando, setCarregando] = useState(true)
+
+  const [abrirAnot, setAbrirAnot] = useState(false)
+  const [tipoAnot, setTipoAnot] = useState('Fato informado')
+  const [textoAnot, setTextoAnot] = useState('')
+  const [salvando, setSalvando] = useState(false)
+
+  const [textoRestrito, setTextoRestrito] = useState('')
+  const [salvandoRestrito, setSalvandoRestrito] = useState(false)
+
+  async function recarregar() {
+    setCarregando(true)
+    setErro('')
+    try {
+      setCaso(await chamar<Caso>('/backend/v1/painel/caso?cnj=' + cnj))
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCarregando(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!pb.authStore.isValid) {
+      navigate('/login', { replace: true })
+      return
+    }
+    if (cnj.length !== 20) {
+      setErro('Escolha um processo na busca para abrir o caso.')
+      setCarregando(false)
+      return
+    }
+    recarregar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cnj, navigate])
+
+  async function salvarAnotacao() {
+    if (textoAnot.trim().length < 3) return
+    setSalvando(true)
+    try {
+      await chamar('/backend/v1/painel/anotacao', {
+        metodo: 'POST',
+        corpo: { cnj, tipo: tipoAnot, texto: textoAnot.trim() },
+      })
+      setTextoAnot('')
+      setAbrirAnot(false)
+      await recarregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function salvarRestrito() {
+    if (textoRestrito.trim().length < 3) return
+    setSalvandoRestrito(true)
+    try {
+      await chamar('/backend/v1/painel/restrito', {
+        metodo: 'POST',
+        corpo: { cnj, texto: textoRestrito.trim() },
+      })
+      setTextoRestrito('')
+      await recarregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSalvandoRestrito(false)
+    }
+  }
+
+  if (carregando) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-10 text-sm text-muted-foreground">
+        Abrindo o caso…
+      </div>
+    )
+  }
+
+  if (erro || !caso) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-10">
+        <div className="flex items-start gap-2 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-4">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[hsl(var(--chart-3))]" />
+          <div>
+            <p className="font-medium">Não foi possível abrir este caso.</p>
+            <p className="text-sm text-muted-foreground">{erro || 'Processo não encontrado.'}</p>
+            <Button variant="link" className="px-0" onClick={() => navigate('/buscar')}>
+              Voltar para a busca
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const proximoPrazo = caso.prazos
+    .filter(
+      (p) => p.status !== 'Concluído' && p.status !== 'Protocolado' && p.status !== 'Cancelado',
+    )
+    .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0]
+  const proximaAud = caso.audiencias
+    .filter((a) => a.data_hora.slice(0, 10) >= new Date().toISOString().slice(0, 10))
+    .sort((a, b) => a.data_hora.localeCompare(b.data_hora))[0]
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6">
+      {/* cabeçalho do caso */}
+      <div className="mb-4">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-xl font-semibold tracking-tight">
+            {caso.cliente?.nome || 'Cliente não vinculado'}
+            {caso.adverso?.nome && (
+              <span className="font-normal text-muted-foreground"> × {caso.adverso.nome}</span>
+            )}
+          </h1>
+          <Badge variant="outline">{caso.processo.status || 'sem status'}</Badge>
+          {caso.processo.fase && <Badge variant="secondary">{caso.processo.fase}</Badge>}
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <span className="font-mono">{caso.cnj_formatado}</span>
+            <Copiar texto={caso.cnj_formatado} rotulo="CNJ" />
+          </span>
+          <span>
+            {caso.processo.vara || 'vara não informada'}
+            {caso.processo.comarca ? ' · ' + caso.processo.comarca : ''}
+            {caso.processo.tribunal ? ' · ' + caso.processo.tribunal : ''}
+          </span>
+          {caso.cliente?.telefone ? (
+            <span className="flex items-center gap-1">
+              <Phone size={13} /> {caso.cliente.telefone}
+              <Copiar texto={caso.cliente.telefone} rotulo="telefone" />
+            </span>
+          ) : (
+            <span className="text-xs italic">telefone não cadastrado no Hub</span>
+          )}
+        </div>
+      </div>
+
+      {/* destacados */}
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <Card>
+          <CardContent className="py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Próximo prazo
+            </p>
+            {proximoPrazo ? (
+              <>
+                <p className="text-sm font-medium">{proximoPrazo.descricao || 'Prazo'}</p>
+                <p className="text-sm">
+                  vence em <span className="font-semibold">{proximoPrazo.vencimento}</span>
+                  {proximoPrazo.nosso_prazo ? ' · nosso: ' + proximoPrazo.nosso_prazo : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nenhum prazo em aberto.</p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Próxima audiência
+            </p>
+            {proximaAud ? (
+              <>
+                <p className="text-sm font-medium">
+                  {proximaAud.tipo || 'Audiência'}
+                  {proximaAud.modalidade ? ' · ' + proximaAud.modalidade : ''}
+                </p>
+                <p className="text-sm font-semibold">{proximaAud.data_hora}</p>
+                {(proximaAud.link || proximaAud.endereco) && (
+                  <a
+                    href={proximaAud.link || undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-primary underline-offset-2 hover:underline"
+                  >
+                    {proximaAud.link ? 'abrir a sala' : proximaAud.endereco}
+                  </a>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nenhuma audiência marcada.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs value={aba} onValueChange={(v) => navigate('/caso?cnj=' + cnj + '&aba=' + v)}>
+        <TabsList>
+          <TabsTrigger value="caso">Visão do caso</TabsTrigger>
+          <TabsTrigger value="resumo">Resumo</TabsTrigger>
+          <TabsTrigger value="linha">Linha do tempo</TabsTrigger>
+          <TabsTrigger value="pecas">Peças</TabsTrigger>
+          {caso.nivel === 'Admin' && (
+            <TabsTrigger value="restrito">
+              <Lock size={13} className="mr-1" /> Restrito
+            </TabsTrigger>
+          )}
+        </TabsList>
+
+        {/* ---- visão do caso ---- */}
+        <TabsContent value="caso" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">O caso</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
+              <p>
+                <span className="text-muted-foreground">Ação: </span>
+                {caso.processo.tipo_acao || '—'}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Valor da causa: </span>
+                {dinheiro(caso.processo.valor_causa)}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Distribuição: </span>
+                {caso.processo.distribuicao || '—'}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Polo do cliente: </span>
+                {caso.cliente?.polo || '—'}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Prazos ({caso.prazos.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {caso.prazos.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">Nenhum prazo registrado.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {caso.prazos.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{p.descricao || 'Prazo'}</p>
+                        <p className="text-xs text-muted-foreground">
+                          vence {p.vencimento || '—'} · {p.status}
+                        </p>
+                      </div>
+                      <a
+                        href={p.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-xs text-primary hover:underline"
+                      >
+                        Abrir prazo <ExternalLink size={11} className="inline" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Audiências ({caso.audiencias.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {caso.audiencias.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">Nenhuma audiência registrada.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {caso.audiencias.map((a) => (
+                    <li key={a.id} className="py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">
+                            {a.tipo || 'Audiência'} · {a.data_hora}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {a.modalidade || 'modalidade não informada'} · {a.status}
+                          </p>
+                        </div>
+                        <a
+                          href={a.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 text-xs text-primary hover:underline"
+                        >
+                          Ver ata <ExternalLink size={11} className="inline" />
+                        </a>
+                      </div>
+                      {a.ata && <p className="mt-1 text-xs text-muted-foreground">{a.ata}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Publicações ({caso.publicacoes.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {caso.publicacoes.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">Nenhuma publicação.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {caso.publicacoes.map((p) => (
+                    <li key={p.id} className="py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">
+                            {p.tipo || 'Publicação'} · {p.data}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {p.status}
+                            {p.exige_providencia && !p.prazo_gerado && ' · aguarda providência'}
+                          </p>
+                        </div>
+                        <a
+                          href={p.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 text-xs text-primary hover:underline"
+                        >
+                          Ver publicação <ExternalLink size={11} className="inline" />
+                        </a>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---- resumo oficial ---- */}
+        <TabsContent value="resumo" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Resumo do caso</CardTitle>
+                {caso.resumo && (
+                  <span className="text-xs text-muted-foreground">
+                    atualizado {caso.resumo.atualizado_em || '—'}
+                    {caso.resumo.atualizado_por ? ' por ' + caso.resumo.atualizado_por : ''}
+                  </span>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {!caso.resumo ? (
+                <p className="text-muted-foreground">
+                  Ainda não há resumo para este caso. O resumo é escrito no Painel, a partir das
+                  peças do Acervo e das fontes do caso — não é copiado de lugar nenhum.
+                </p>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Fase do caso
+                    </p>
+                    <p>{caso.resumo.fase_caso || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      O que mudou
+                    </p>
+                    <p>{caso.resumo.o_que_mudou || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Próxima providência
+                    </p>
+                    <p>
+                      {caso.resumo.proxima_providencia || '—'}
+                      {caso.resumo.proxima_data ? ' · ' + caso.resumo.proxima_data : ''}
+                    </p>
+                  </div>
+                </>
+              )}
+
+              {caso.nivel !== 'Assistente' && (
+                <>
+                  <Button size="sm" variant="outline" onClick={() => setAbrirAnot(true)}>
+                    <Plus size={14} className="mr-1" /> Adicionar ao resumo
+                  </Button>
+
+                  {caso.anotacoes.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Lançado por advogado ({caso.anotacoes.length})
+                      </p>
+                      {caso.anotacoes.map((a) => (
+                        <div
+                          key={a.id}
+                          className="rounded border-l-2 border-primary/40 bg-muted/40 p-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="text-[10px]">
+                              {a.tipo}
+                            </Badge>
+                            <span className="text-[11px] text-muted-foreground">
+                              {a.autor} · {a.criado}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm">{a.texto}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---- linha do tempo ---- */}
+        <TabsContent value="linha" className="mt-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Linha do tempo</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <ul className="divide-y text-sm">
+                {[
+                  ...caso.publicacoes.map((p) => ({
+                    data: p.data,
+                    titulo: p.tipo || 'Publicação',
+                    detalhe: p.status,
+                    url: p.url,
+                    tipo: 'Publicação',
+                  })),
+                  ...caso.audiencias.map((a) => ({
+                    data: a.data_hora.slice(0, 10),
+                    titulo: (a.tipo || 'Audiência') + ' · ' + a.data_hora,
+                    detalhe: a.modalidade,
+                    url: a.url,
+                    tipo: 'Audiência',
+                  })),
+                  ...caso.prazos.map((p) => ({
+                    data: p.vencimento,
+                    titulo: 'Prazo: ' + (p.descricao || ''),
+                    detalhe: p.status,
+                    url: p.url,
+                    tipo: 'Prazo',
+                  })),
+                  ...caso.anotacoes.map((a) => ({
+                    data: a.criado.slice(0, 10),
+                    titulo: a.tipo,
+                    detalhe: a.texto.slice(0, 160),
+                    url: '',
+                    tipo: 'Anotação',
+                  })),
+                ]
+                  .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+                  .map((e, i) => (
+                    <li key={i} className="flex gap-3 py-2">
+                      <span className="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {e.data || '—'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="secondary" className="text-[10px]">
+                            {e.tipo}
+                          </Badge>
+                          <span className="truncate font-medium">{e.titulo}</span>
+                        </div>
+                        {e.detalhe && <p className="text-xs text-muted-foreground">{e.detalhe}</p>}
+                        {e.url && (
+                          <a
+                            href={e.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-primary hover:underline"
+                          >
+                            abrir origem <ExternalLink size={10} className="inline" />
+                          </a>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---- peças ---- */}
+        <TabsContent value="pecas" className="mt-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Peças no Acervo ({caso.pecas.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {caso.pecas.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">
+                  Nenhuma peça extraída para este processo ainda.
+                </p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {caso.pecas
+                    .sort((a, b) => a.ordem - b.ordem)
+                    .map((p) => (
+                      <li key={p.id_pje} className="flex items-center gap-3 py-2">
+                        <FileText size={15} className="shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate">{p.peca || 'Peça'}</span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {p.id_pje}
+                        </span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {p.estado || '—'}
+                        </Badge>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---- observações restritas: só Admin ---- */}
+        {caso.nivel === 'Admin' && (
+          <TabsContent value="restrito" className="mt-4">
+            <Card className="border-[hsl(var(--chart-3))]/40">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Lock size={15} className="text-[hsl(var(--chart-3))]" />
+                  Observações restritas
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  Só o administrador vê este bloco. Ele não aparece para advogado, assistente nem em
+                  qualquer resposta deste app.
+                </p>
+                <Textarea
+                  value={textoRestrito}
+                  onChange={(e) => setTextoRestrito(e.target.value)}
+                  placeholder="Anotação interna do administrador sobre este caso"
+                  rows={3}
+                />
+                <Button
+                  size="sm"
+                  onClick={salvarRestrito}
+                  disabled={salvandoRestrito || textoRestrito.trim().length < 3}
+                >
+                  {salvandoRestrito ? 'Salvando…' : 'Salvar observação restrita'}
+                </Button>
+                {caso.restritas.length > 0 && (
+                  <ul className="space-y-2 border-t pt-3">
+                    {caso.restritas.map((r) => (
+                      <li key={r.id} className="rounded bg-muted/50 p-2 text-sm">
+                        <p>{r.texto}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {r.autor} · {r.criado}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
+      </Tabs>
+
+      <Dialog open={abrirAnot} onOpenChange={setAbrirAnot}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adicionar ao resumo</DialogTitle>
+            <DialogDescription>
+              Entra no resumo interno deste CNJ com autor e data. Não altera prazo nem baixa tarefa.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>Tipo</Label>
+              <Select value={tipoAnot} onValueChange={setTipoAnot}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Fato informado">Fato informado</SelectItem>
+                  <SelectItem value="Preferência do cliente">Preferência do cliente</SelectItem>
+                  <SelectItem value="Decisão confirmada">Decisão confirmada</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Texto</Label>
+              <Textarea
+                value={textoAnot}
+                onChange={(e) => setTextoAnot(e.target.value)}
+                placeholder='Ex.: "Cliente informou não ter testemunhas"'
+                rows={4}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAbrirAnot(false)}>
+              Cancelar
+            </Button>
+            <Button onClick={salvarAnotacao} disabled={salvando || textoAnot.trim().length < 3}>
+              {salvando ? 'Salvando…' : 'Salvar no resumo'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
