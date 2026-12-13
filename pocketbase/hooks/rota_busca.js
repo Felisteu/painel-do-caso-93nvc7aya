@@ -1,18 +1,41 @@
 /// rota_busca.js
 ///
-/// Painel do Caso (app 89339). Fonte: Hub de Cadastros — só leitura.
+/// Painel do Caso (app 89339) — busca de processos.
 ///
-/// A busca aceita CNJ com ou sem máscara, e nome do cliente OU do adverso,
-/// independente do polo processual (pedido do documento, item 2).
+/// PADRÃO DOS OUTROS APPS: token do Hub no header `X-Hub-Token`. Nada de
+/// segredo de serviço.
 ///
-/// REGRA JSVM: toda a lógica inline no callback.
-
+/// Aceita CNJ com ou sem máscara, e nome do cliente OU do adverso, em qualquer
+/// polo (item 2 do documento). Resultados separados em Ativos e Arquivados
+/// (item 3).
+///
+/// REGRA JSVM: tudo inline no callback.
 routerAdd('GET', '/backend/v1/painel/busca', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
   if (!e.auth.getString('nivel')) return e.json(403, { erro: 'usuário sem nível de acesso' })
 
   const q = String(e.request.url.query().get('q') || '').trim()
   if (q.length < 3) return e.json(400, { erro: 'informe ao menos 3 caracteres' })
+
+  const HUB = (
+    $secrets.get('PAINEL_HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev'
+  )
+    .trim()
+    .replace(/\/+$/, '')
+
+  const hubToken = String(e.request.header.get('X-Hub-Token') || '')
+    .replace(/^Bearer\s+/i, '')
+    .trim()
+  if (!hubToken) {
+    return e.json(200, {
+      ok: false,
+      termo: q,
+      ativos: [],
+      arquivados: [],
+      totais: { ativos: 0, arquivados: 0 },
+      erro: 'sem token do Hub nesta sessão — saia e entre de novo',
+    })
+  }
 
   const N = (v) => String(v || '').replace(/[^0-9]/g, '')
   const soDigitos = N(q)
@@ -22,19 +45,9 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9 ]/g, '')
 
-  const HUB = 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev'
+  const H = { Authorization: 'Bearer ' + hubToken, 'Content-Type': 'application/json' }
 
   try {
-    const tok = $secrets.get('PAINEL_SERVICE_TOKEN') || ''
-    if (!tok)
-      return e.json(200, {
-        ok: false,
-        ativos: [],
-        arquivados: [],
-        erro: 'credencial de leitura não configurada',
-      })
-    const H = { Authorization: 'Bearer ' + tok }
-
     const rp = $http.send({
       url:
         HUB +
@@ -43,7 +56,17 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       headers: H,
       timeout: 30,
     })
-    if (!(rp.statusCode >= 200 && rp.statusCode < 300) || !rp.json) {
+    if (rp.statusCode === 401 || rp.statusCode === 403) {
+      return e.json(200, {
+        ok: false,
+        termo: q,
+        ativos: [],
+        arquivados: [],
+        totais: { ativos: 0, arquivados: 0 },
+        erro: 'sessão do Hub expirou — saia e entre de novo',
+      })
+    }
+    if (!(rp.statusCode === 200) || !rp.json) {
       return e.json(502, { erro: 'Hub respondeu ' + rp.statusCode })
     }
 
@@ -54,7 +77,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       timeout: 30,
     })
     const clientes = {}
-    if (rc.statusCode < 300 && rc.json) {
+    if (rc.statusCode === 200 && rc.json) {
       for (const c of rc.json.items || []) {
         clientes[c.id] = {
           nome: c.nome_completo || '',
@@ -73,7 +96,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       timeout: 30,
     })
     const adversos = {}
-    if (ra.statusCode < 300 && ra.json) {
+    if (ra.statusCode === 200 && ra.json) {
       for (const a of ra.json.items || []) {
         adversos[a.id] = {
           nome: a.nome_completo || '',
@@ -94,7 +117,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       timeout: 30,
     })
     const cliDoProc = {}
-    if (rpc.statusCode < 300 && rpc.json) {
+    if (rpc.statusCode === 200 && rpc.json) {
       for (const l of rpc.json.items || []) cliDoProc[l.processo_id] = l.cliente_id
     }
 
@@ -107,7 +130,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       timeout: 30,
     })
     const advDoProc = {}
-    if (rpa.statusCode < 300 && rpa.json) {
+    if (rpa.statusCode === 200 && rpa.json) {
       for (const l of rpa.json.items || []) advDoProc[l.processo_id] = l.adverso_id
     }
 
@@ -118,12 +141,9 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       const cli = clientes[cliDoProc[p.id]] || { nome: '', alvo: '' }
       const adv = adversos[advDoProc[p.id]] || { nome: '', alvo: '' }
 
-      // CNJ casa por dígitos: "0000285-98..." e "0000285982022..." dão o mesmo
       const casaCnj = soDigitos.length >= 3 && N(cnj).indexOf(soDigitos) !== -1
-      // Nome casa em cliente OU adverso, sem acento e sem caixa
       const casaNome =
         termo.length >= 3 && (cli.alvo.indexOf(termo) !== -1 || adv.alvo.indexOf(termo) !== -1)
-
       if (!casaCnj && !casaNome) continue
 
       const item = {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import pb from '@/lib/pocketbase/client'
+import pb, { tokenHub, limparTokenHub } from '@/lib/pocketbase/client'
 
 /** Quem está logado e o que pode fazer neste app.
  *  O nível vem do SERVIDOR; a tela só usa para esconder o que já está barrado lá. */
@@ -45,7 +45,9 @@ export function usePermissao() {
   return { permissao, erro, carregando }
 }
 
-/** Chamada JSON às rotas do Painel. Devolve o corpo ou lança com a mensagem do servidor. */
+/** Chamada JSON às rotas do Painel.
+ *  Sempre manda o token do Hub em X-Hub-Token: é por ele que a rota lê o Hub.
+ *  Devolve o corpo ou lança com a mensagem do servidor. */
 export async function chamar<T>(
   caminho: string,
   opcoes?: { metodo?: string; corpo?: unknown },
@@ -54,6 +56,7 @@ export async function chamar<T>(
     return (await pb.send(caminho, {
       method: opcoes?.metodo || 'GET',
       body: opcoes?.corpo,
+      headers: { 'X-Hub-Token': tokenHub() },
     })) as T
   } catch (e: unknown) {
     // O PocketBase embrulha o erro do hook em `message`; o nosso vem em `erro`.
@@ -76,6 +79,7 @@ export function nivelRotulo(nivel: string) {
 
 export function sair() {
   pb.authStore.clear()
+  limparTokenHub()
   window.location.href = '/login'
 }
 

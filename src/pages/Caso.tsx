@@ -263,7 +263,6 @@ export default function Caso() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
-      {/* cabeçalho do caso */}
       <div className="mb-4">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 className="text-xl font-semibold tracking-tight">
@@ -301,7 +300,7 @@ export default function Caso() {
         <div className="mb-4 flex items-start gap-2 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-sm">
           <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[hsl(var(--chart-3))]" />
           <div>
-            <p className="font-medium">Parte do caso não pôde ser lida agora.</p>
+            <p className="font-medium">Parte do caso não pôde ser lida.</p>
             <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
               {errosDeFonte.map(([fonte, msg]) => (
                 <li key={fonte}>
@@ -310,14 +309,13 @@ export default function Caso() {
               ))}
             </ul>
             <p className="mt-1 text-xs text-muted-foreground">
-              O que aparece abaixo é o que foi possível ler — bloco vazio aqui não significa
-              &ldquo;nada existe&rdquo;.
+              Bloco vazio abaixo não significa &ldquo;nada existe&rdquo; — significa que aquela
+              parte não foi lida.
             </p>
           </div>
         </div>
       )}
 
-      {/* destacados */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Card>
           <CardContent className="py-3">
@@ -349,17 +347,7 @@ export default function Caso() {
                   {proximaAud.modalidade ? ' · ' + proximaAud.modalidade : ''}
                 </p>
                 <p className="text-sm font-semibold">{proximaAud.data_hora}</p>
-                {proximaAud.link && (
-                  <a
-                    href={proximaAud.link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-primary underline-offset-2 hover:underline"
-                  >
-                    abrir a sala
-                  </a>
-                )}
-                {!proximaAud.link && proximaAud.endereco && (
+                {proximaAud.endereco && (
                   <p className="text-xs text-muted-foreground">{proximaAud.endereco}</p>
                 )}
               </>
@@ -414,7 +402,9 @@ export default function Caso() {
             </CardHeader>
             <CardContent className="pt-0">
               {caso.prazos.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">Nenhum prazo registrado.</p>
+                <p className="py-4 text-sm text-muted-foreground">
+                  Nenhum prazo registrado para este CNJ.
+                </p>
               ) : (
                 <ul className="divide-y text-sm">
                   {caso.prazos.map((p) => (
@@ -425,14 +415,9 @@ export default function Caso() {
                           vence {p.vencimento || '—'} · {p.status}
                         </p>
                       </div>
-                      <a
-                        href={p.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="shrink-0 text-xs text-primary hover:underline"
-                      >
-                        Abrir prazo <ExternalLink size={11} className="inline" />
-                      </a>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        da Gestão de Prazos
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -460,16 +445,10 @@ export default function Caso() {
                             {a.modalidade || 'modalidade não informada'} · {a.status}
                           </p>
                         </div>
-                        <a
-                          href={a.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="shrink-0 text-xs text-primary hover:underline"
-                        >
-                          Ver ata <ExternalLink size={11} className="inline" />
-                        </a>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          da Gestão de Audiências
+                        </span>
                       </div>
-                      {a.ata && <p className="mt-1 text-xs text-muted-foreground">{a.ata}</p>}
                     </li>
                   ))}
                 </ul>
@@ -483,7 +462,10 @@ export default function Caso() {
             </CardHeader>
             <CardContent className="pt-0">
               {caso.publicacoes.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">Nenhuma publicação.</p>
+                <p className="py-4 text-sm text-muted-foreground">
+                  Não há publicação para este caso vinda pelo Hub. As publicações que ainda não
+                  geraram prazo só aparecem abrindo a Central de Publicações.
+                </p>
               ) : (
                 <ul className="divide-y text-sm">
                   {caso.publicacoes.map((p) => (
@@ -493,19 +475,11 @@ export default function Caso() {
                           <p className="truncate font-medium">
                             {p.tipo || 'Publicação'} · {p.data}
                           </p>
-                          <p className="text-xs text-muted-foreground">
-                            {p.status}
-                            {p.exige_providencia && !p.prazo_gerado && ' · aguarda providência'}
-                          </p>
+                          <p className="text-xs text-muted-foreground">{p.status}</p>
                         </div>
-                        <a
-                          href={p.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="shrink-0 text-xs text-primary hover:underline"
-                        >
-                          Ver publicação <ExternalLink size={11} className="inline" />
-                        </a>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          Central de Publicações
+                        </span>
                       </div>
                     </li>
                   ))}
@@ -531,8 +505,8 @@ export default function Caso() {
             <CardContent className="space-y-3 text-sm">
               {!caso.resumo ? (
                 <p className="text-muted-foreground">
-                  Ainda não há resumo para este caso. O resumo é escrito no Painel, a partir das
-                  peças do Acervo e das fontes do caso — não é copiado de lugar nenhum.
+                  Ainda não há resumo para este caso. O resumo é escrito aqui no Painel, a partir
+                  das peças do Acervo e das fontes do caso — não é copiado de lugar nenhum.
                 </p>
               ) : (
                 <>
@@ -647,7 +621,8 @@ export default function Caso() {
             <CardContent className="pt-0">
               {caso.pecas.length === 0 ? (
                 <p className="py-4 text-sm text-muted-foreground">
-                  Nenhuma peça extraída para este processo ainda.
+                  As peças vivem no Acervo e ainda não estão ligadas a este Painel. Quando
+                  estiverem, aparecem aqui com o ID do PJe.
                 </p>
               ) : (
                 <ul className="divide-y text-sm">

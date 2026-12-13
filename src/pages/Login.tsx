@@ -1,10 +1,21 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import pb from '@/lib/pocketbase/client'
+import pb, { guardarTokenHub, limparTokenHub } from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+
+/**
+ * Entrada do Painel do Caso — igual aos outros apps do escritório:
+ * a pessoa entra com o e-mail e a senha DO HUB. Não existe senha própria aqui.
+ *
+ * O que acontece ao entrar:
+ *  1. autentica no Hub e guarda o token do Hub (é o que permite ler processos);
+ *  2. troca esse token por uma sessão local, para o app saber o nível;
+ *  3. o nível vem do banco deste app, não da tela.
+ */
+const HUB = 'https://hub-de-cadastros-1f843.goskip.app'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -18,20 +29,47 @@ export default function Login() {
     setErro('')
     setCarregando(true)
     try {
-      await pb.collection('users').authWithPassword(email.trim(), senha)
-      // O nível de acesso é conferido no servidor; aqui só evitamos mandar
-      // para a tela uma sessão sem nível, que não veria nada.
-      const p = await pb.send('/backend/v1/painel/permissao', { method: 'GET' })
-      if (!p?.nivel) {
+      // 1. autentica no Hub
+      let tokenHub = ''
+      try {
+        const r = await fetch(HUB + '/api/collections/users/auth-with-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identity: email.trim(), password: senha }),
+        })
+        const d = await r.json()
+        if (r.status !== 200 || !d.token) {
+          setErro('E-mail ou senha do Hub não conferem.')
+          return
+        }
+        tokenHub = d.token
+      } catch {
+        setErro('Não consegui falar com o Hub agora. Tente de novo em instantes.')
+        return
+      }
+
+      // 2. troca o token do Hub por uma sessão local (define o nível)
+      const r2 = await pb.send('/backend/v1/painel/login-hub', {
+        method: 'POST',
+        body: { token: tokenHub },
+      })
+      if (!r2?.token) {
+        setErro('Entrei no Hub, mas este app não liberou o acesso. Fale com o administrador.')
+        return
+      }
+      pb.authStore.save(r2.token, r2.record)
+      guardarTokenHub(tokenHub)
+      if (!r2.record?.nivel) {
         setErro(
-          'Sua conta existe, mas ainda não tem nível de acesso no Painel. Peça ao administrador.',
+          'Sua conta existe, mas ainda não tem nível definido no Painel. Peça ao administrador.',
         )
         pb.authStore.clear()
+        limparTokenHub()
         return
       }
       navigate('/', { replace: true })
-    } catch {
-      setErro('E-mail ou senha não conferem.')
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'não foi possível entrar')
     } finally {
       setCarregando(false)
     }
@@ -43,7 +81,7 @@ export default function Login() {
         <CardHeader>
           <div className="mb-2 h-9 w-9 rounded bg-[hsl(var(--sidebar-ring))]" aria-hidden />
           <CardTitle className="text-xl">Painel do Caso</CardTitle>
-          <CardDescription>C&amp;R Advocacia</CardDescription>
+          <CardDescription>C&amp;R Advocacia — entre com o mesmo acesso do Hub</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={entrar} className="space-y-4">
@@ -59,7 +97,7 @@ export default function Login() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="senha">Senha</Label>
+              <Label htmlFor="senha">Senha do Hub</Label>
               <Input
                 id="senha"
                 type="password"
@@ -73,6 +111,9 @@ export default function Login() {
             <Button type="submit" className="w-full" disabled={carregando}>
               {carregando ? 'Entrando…' : 'Entrar'}
             </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              Não há senha separada para este app: o acesso é o do Hub de Cadastros.
+            </p>
           </form>
         </CardContent>
       </Card>
