@@ -109,7 +109,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       url:
         'https://acervo-cr-62511.shrd03.internal.goskip.dev' +
         '/backend/v1/acervo/leitura/pecas?cnj=' +
-        encodeURIComponent(cnj),
+        encodeURIComponent(cnj) +
+        // preciso do texto: é dele que saem a data de distribuição (carimbo)
+        // e a conferência de pedido repetido. Leitura local, sem custo.
+        '&texto=1',
       method: 'GET',
       headers: hubTok ? { Authorization: 'Bearer ' + hubTok } : {},
       timeout: 60,
@@ -128,6 +131,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   }
 
   const extracoes = leitura.extracoes || []
+  const textos = leitura.textos || []
   if (!extracoes.length) {
     return e.json(200, {
       ok: true,
@@ -282,10 +286,33 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       }
     } catch (_) {}
   }
+  // ⚠ DATA DE DISTRIBUIÇÃO — TERCEIRA FONTE (13/12, fim do dia):
+  // o carimbo de juntada da PRÓPRIA petição inicial. O PJe grava, no rodapé,
+  // "Juntado em: DD/MM/AAAA HH:MM:SS - <idpeça>". A inicial é juntada no dia
+  // do protocolo — medido no Cristiano: 20/07/2022, e o Hub tem
+  // data_distribuicao vazia. Isto é leitura de texto já pago, custo zero.
+  // Se o carimbo não existir, continua A VERIFICAR (não se chuta data).
+  if (!distribuicao) {
+    for (let i = 0; i < textos.length; i++) {
+      const t = textos[i]
+      if (String(t.peca_chave || '') !== ini) continue
+      const m = /Juntado em:?\s*(\d{2})\/(\d{2})\/(\d{4})/.exec(String(t.texto || ''))
+      if (m) {
+        distribuicao = {
+          valor: m[3] + '-' + m[2] + '-' + m[1],
+          trecho: 'Juntado em: ' + m[1] + '/' + m[2] + '/' + m[3] + ' (carimbo da inicial)',
+          id_pje: String(t.id_pje || ''),
+          peca: ini,
+        }
+        distribuicaoFonte = 'carimbo de juntada da inicial'
+        break
+      }
+    }
+  }
   if (!distribuicao) {
     marcar(
       'data_distribuicao',
-      'não veio na extração nem no Hub — sem ela a prescrição não é calculada',
+      'não veio na extração, nem no Hub, nem no carimbo da inicial — sem ela a prescrição não é calculada',
       ini,
     )
   }
@@ -295,17 +322,53 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   const tesesDefesa = todasListas('contestacao', 'teses_de_defesa')
   const preliminares = todasListas('contestacao', 'preliminares')
 
+  // ⚠ A SOMA NÃO PODE SER FEITA NO TEXTO TODO (defeito medido em 13/12):
+  // a inicial repete os pedidos no corpo e os fecha no rol final. Somando tudo,
+  // o Cristiano dava R$ 156.651,60 — R$ 35.000 acima do valor da causa, porque
+  // "indenização por danos morais" aparecia em 3 trechos.
+  // A conta certa é o ROL FINAL: o último bloco da inicial, que fecha no valor
+  // da causa. Medido: 11 pedidos, R$ 121.651,60 = valor da causa da inicial.
+  // Por isso: `itens_pedido` (a lista inteira, para leitura) é separada de
+  // `soma_pedidos` (só o rol final, que é o número que se pode somar).
+  const blocosIni = blocosDe(ini)
   let somaPedidos = 0
-  const semValor = []
-  for (let i = 0; i < pedidos.length; i++) {
-    if (typeof pedidos[i].valor === 'number') somaPedidos += pedidos[i].valor
-    else semValor.push(pedidos[i].pedido.slice(0, 90))
+  let rolFinal = []
+  if (blocosIni.length) {
+    const ultimo = blocosIni[blocosIni.length - 1].bloco
+    const p = ultimo && ultimo.pedidos
+    const arr = p && typeof p === 'object' && !Array.isArray(p) ? p.valor : p
+    if (Array.isArray(arr)) {
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i]
+        if (it && typeof it === 'object' && typeof it.valor === 'number') {
+          rolFinal.push({
+            pedido: String(it.pedido || '').slice(0, 300),
+            valor: it.valor,
+            trecho: String(it.trecho || '').slice(0, 300),
+            id_pje: blocosIni[blocosIni.length - 1].ex.id_pje,
+          })
+          somaPedidos += it.valor
+        }
+      }
+    }
   }
+  // Se o rol final não tem valor (peça sem rol), a soma é a do texto todo,
+  // mas isso fica DITO — não é o mesmo número.
+  let somaFonte = 'rol final da inicial'
+  if (!rolFinal.length) {
+    rolFinal = pedidos.filter((p) => typeof p.valor === 'number')
+    somaPedidos = rolFinal.reduce((a, p) => a + p.valor, 0)
+    somaFonte = 'soma do texto todo (esta peça não traz rol final com valores)'
+    marcar('soma_pedidos', 'soma feita no texto todo: pode repetir pedido — conferir', ini)
+  }
+  const semValor = pedidos.filter((p) => typeof p.valor !== 'number')
   if (semValor.length) {
     marcar(
       'pedidos',
       semValor.length +
-        ' pedido(s) sem valor na extração: liquidação por sentença ou não declarado',
+        ' de ' +
+        pedidos.length +
+        ' pedido(s) sem valor na extração: liquidação ou não declarado',
       ini,
     )
   }
@@ -474,6 +537,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     salario: salario ? Number(salario.valor) : null,
     valor_da_causa: valorCausa ? Number(valorCausa.valor) : null,
     soma_pedidos: somaPedidos,
+    soma_fonte: somaFonte,
+    rol_final: rolFinal,
     pedidos: pedidos,
     teses_inicial: tesesInicial,
     teses_defesa: tesesDefesa,
