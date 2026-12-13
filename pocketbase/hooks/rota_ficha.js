@@ -380,6 +380,12 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   let bien = ''
   let obsPresc = ''
   const iso = (d) => d.toISOString().slice(0, 10)
+  // dd/mm/aaaa é regra da casa: a observação da prescrição aparece na tela,
+  // então a data também tem de sair assim. O banco continua em ISO.
+  const br = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').slice(0, 10))
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
+  }
   if (distribuicao && distribuicao.valor) {
     const dt = new Date(String(distribuicao.valor).slice(0, 10) + 'T12:00:00Z')
     if (!isNaN(dt.getTime())) {
@@ -388,9 +394,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       quin = iso(q)
       obsPresc =
         'Quinquenal: 5 anos contados do ajuizamento (' +
-        iso(dt) +
+        br(iso(dt)) +
         ') → ' +
-        quin +
+        br(quin) +
         '. Conta: data de distribuição menos 5 anos.'
       if (desligamento && desligamento.valor) {
         const dx = new Date(String(desligamento.valor).slice(0, 10) + 'T12:00:00Z')
@@ -398,7 +404,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
           const bb = new Date(dx.getTime())
           bb.setUTCFullYear(bb.getUTCFullYear() + 2)
           bien = iso(bb)
-          obsPresc += ' Bienal: 2 anos contados do desligamento (' + iso(dx) + ') → ' + bien + '.'
+          obsPresc +=
+            ' Bienal: 2 anos contados do desligamento (' + br(iso(dx)) + ') → ' + br(bien) + '.'
         }
       } else {
         marcar(
