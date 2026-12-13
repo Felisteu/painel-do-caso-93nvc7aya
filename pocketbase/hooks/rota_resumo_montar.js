@@ -215,7 +215,6 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const acordaoVisto = {}
   for (let i = 0; i < acordaos.length; i++) {
     const bl = acordaos[i].b
-    const mant = todos('acordao_ro')
     const m = val(bl.o_que_foi_mantido)
     const r = val(bl.o_que_foi_reformado)
     const rel = String(val(bl.relator) || '')
@@ -239,16 +238,42 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
 
   // DESPACHO DE ADMISSIBILIDADE
+  // ⚠ O campo `admitiu_ou_negou` vem VAZIO neste despacho (medido 13/12), e eu
+  // preenchia com "admitido" — invenção. A informação existe no TEXTO da peça:
+  // "Mantenho a decisão agravada. Submeto o exame de admissibilidade do Agravo
+  // de Instrumento ao TST... remetam-se os autos ao TST." Ou seja: havia um
+  // agravo de instrumento, e é ele que vai subir. Ler o texto, não o campo.
+  const textosPorPeca = {}
+  for (let i = 0; i < textos.length; i++) {
+    textosPorPeca[String(textos[i].id_pje || '')] = String(textos[i].texto || '')
+  }
   const admiss = blocosDe('despacho_admissibilidade')
+  const leituraAdmiss = []
   for (let i = 0; i < admiss.length; i++) {
     const bl = admiss[i].b
+    const idp = admiss[i].ex.id_pje
+    const txt = textosPorPeca[idp] || ''
+    let conclusao = String(val(bl.admitiu_ou_negou) || '').trim()
+    if (!conclusao) {
+      if (/submeto o exame de admissibilidade/i.test(txt) || /remetam-se os autos ao/i.test(txt)) {
+        conclusao = 'o agravo de instrumento subiu para o TST'
+      } else if (/nego seguimento|não admito|nao admito/i.test(txt)) {
+        conclusao = 'o recurso foi negado na origem'
+      } else if (/admito o recurso/i.test(txt)) {
+        conclusao = 'o recurso de revista foi admitido'
+      } else {
+        conclusao = 'decisão publicada — o teor precisa ser conferido na peça'
+      }
+    }
+    leituraAdmiss.push({
+      conclusao: conclusao,
+      data: String(val(bl.data) || '').slice(0, 10),
+      id_pje: idp,
+    })
     passos.push({
       data: String(val(bl.data) || '').slice(0, 10),
-      fato:
-        'Decisão sobre subir ao TST — ' +
-        String(val(bl.admitiu_ou_negou) || 'decidida').slice(0, 80) +
-        (val(bl.o_que_determina) ? ': ' + String(val(bl.o_que_determina)).slice(0, 160) : ''),
-      id_pje: admiss[i].ex.id_pje,
+      fato: 'Decisão sobre subir ao TST — ' + conclusao,
+      id_pje: idp,
     })
   }
 
@@ -276,9 +301,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   passos.sort((a, b) => String(a.data).localeCompare(String(b.data)))
   const passosUnicos = semRepetir(passos)
 
-  // ---------- 5. em discussão e pendente (sem tese íntima) ----------
-  // O QUE NÃO ENTRA: tese jurídica da defesa e estratégia. Isso é da ficha.
-  // O que entra: o objeto do recurso, em linguagem que o cliente entende.
+  // ---------- 5. em discussão (sem tese íntima) ----------
   const emDiscussao = []
   const pedeRO = todos('recurso_ordinario', 'o_que_pede')
   for (let i = 0; i < pedeRO.length && emDiscussao.length < 4; i++)
@@ -324,23 +347,33 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const temAcordao = acordaos.length > 0
   const temSentenca = sentencas.length > 0
   let fase = ''
-  if (temAdmiss) fase = 'Em recurso para o TST — a decisão sobre subir já foi tomada'
+  if (temAdmiss) fase = 'Em recurso para o TST — aguardando julgamento'
   else if (temAcordao) fase = 'Em segunda instância — o recurso ordinário já foi julgado'
   else if (temSentenca) fase = 'Em primeira instância — já houve sentença'
   else fase = 'Processo em andamento'
 
   const proximos = []
   if (temAdmiss) {
-    const admitiu = String(val(admiss[0].b.admitiu_ou_negou) || '').toLowerCase()
-    if (admitiu.indexOf('neg') !== -1 || admitiu.indexOf('não') !== -1) {
+    const conclusao = String((leituraAdmiss[0] || {}).conclusao || '').toLowerCase()
+    if (conclusao.indexOf('negad') !== -1) {
       proximos.push({
-        passo: 'Aguarda-se o agravo de instrumento ou o encerramento do processo',
-        base: 'CLT art. 896 § 5º — negada a subida, cabe agravo de instrumento no prazo de 8 dias',
+        passo: 'Aguarda-se o desfecho do processo na origem',
+        base: 'o recurso foi negado na origem — conferir se houve agravo',
+      })
+    } else if (conclusao.indexOf('revista foi admitido') !== -1) {
+      proximos.push({
+        passo: 'O recurso de revista segue para julgamento no TST',
+        base: 'CLT art. 896 — admitido o recurso, os autos sobem e aguardam pauta',
+      })
+    } else if (conclusao.indexOf('agravo') !== -1) {
+      proximos.push({
+        passo: 'O agravo de instrumento aguarda exame de admissibilidade e julgamento no TST',
+        base: 'IN 03/93-TST — o agravo de instrumento é submetido ao TST, com contraminuta da parte contrária',
       })
     } else {
       proximos.push({
-        passo: 'O recurso segue para julgamento no TST',
-        base: 'CLT art. 896 — admitido o recurso, os autos sobem e aguardam pauta',
+        passo: 'Aguardam-se os próximos atos do TST',
+        base: 'decisão de admissibilidade publicada — o teor precisa ser conferido na peça',
       })
     }
   } else if (temAcordao) {
@@ -400,7 +433,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     for (let i = 0; i < emDiscussao.length && i < 4; i++) linhas.push('  • ' + emDiscussao[i])
   }
   if (pendente.length) {
-    linhas.push('O que a sentença decidiu:')
+    linhas.push('O que já foi decidido e o que falta:')
     for (let i = 0; i < pendente.length && i < 5; i++) linhas.push('  • ' + pendente[i])
   }
   linhas.push('Próximos passos prováveis:')
