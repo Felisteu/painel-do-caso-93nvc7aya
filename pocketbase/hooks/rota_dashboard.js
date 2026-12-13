@@ -273,9 +273,61 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
   }
   blocoAud.sort((a, b) => String(a.quando).localeCompare(String(b.quando)))
 
-  const limitacao = {
-    publicacoes:
-      'pelo token do Hub só se vê publicação que já gerou prazo. As que exigem providência e ainda não geraram ficam na Central de Publicações',
+  // ---------------- TAREFAS EM ABERTO (Hub) ----------------
+  // Fontes: as MESMAS tarefas que o Portal do Advogado e o da Assistente usam.
+  // Não é coleção nova nem cópia: é a rota /backend/v1/tarefas do Hub, com o
+  // token do próprio usuário, que já aplica a regra de lá — sócio/admin vê
+  // `caixa=todas`; os demais veem as suas. Nenhuma mudança no Hub foi feita.
+  //
+  // O bloco antigo ("Movimentações que pedem atenção") saiu: ele prometia
+  // publicação sem prazo, que o token do Hub não alcança.
+  const tarefas = []
+  let erroTarefas = ''
+  if (hubToken) {
+    try {
+      const rt = $http.send({
+        url: HUB + '/backend/v1/tarefas?caixa=todas',
+        method: 'GET',
+        headers: H,
+        timeout: 25,
+      })
+      if (rt.statusCode === 200 && rt.json && rt.json.ok) {
+        for (const t of rt.json.itens || []) {
+          const st = String(t.status || '')
+          if (st === 'Feita' || st === 'Cancelada' || st === 'Concluída') continue
+          tarefas.push({
+            id: t.id,
+            titulo: String(t.titulo || ''),
+            cnj: N(t.cnj),
+            cnj_fmt: String(t.cnj || ''),
+            parte: parte(t.cnj),
+            responsavel: String(t.responsavel_nome || t.responsavel_email || ''),
+            quando: String(t.data_alvo || '').slice(0, 10),
+            origem: String(t.origem || ''),
+            observacao: String(t.observacao || ''),
+            atrasada:
+              String(t.data_alvo || '').slice(0, 10) !== '' &&
+              String(t.data_alvo).slice(0, 10) < iso(hoje),
+          })
+        }
+        // vencida primeiro, depois por data
+        tarefas.sort((a, b) => {
+          const da = a.quando || '9999-99-99'
+          const db = b.quando || '9999-99-99'
+          return String(da).localeCompare(String(db))
+        })
+      } else if (rt.statusCode === 401 || rt.statusCode === 403) {
+        erroTarefas = 'sessão do Hub expirou — saia e entre de novo'
+      } else if (rt.json && rt.json.error) {
+        erroTarefas = String(rt.json.error)
+      } else {
+        erroTarefas = 'Hub respondeu ' + rt.statusCode
+      }
+    } catch (err) {
+      erroTarefas = 'falha ao ler tarefas: ' + String(err)
+    }
+  } else {
+    erroTarefas = 'sem token do Hub nesta sessão — saia e entre de novo'
   }
 
   return e.json(200, {
@@ -284,13 +336,14 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     hoje: iso(hoje),
     prazos: blocoPrazos.slice(0, 40),
     audiencias: blocoAud.slice(0, 40),
-    movimentacoes: [],
+    tarefas: tarefas.slice(0, 60),
     totais: {
       prazos: blocoPrazos.length,
       audiencias: blocoAud.length,
-      movimentacoes: 0,
+      tarefas: tarefas.length,
     },
     erro_fonte: erroFonte,
+    erro_tarefas: erroTarefas,
     limitacao: limitacao,
   })
 })

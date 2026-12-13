@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, CalendarDays, FileWarning, Search } from 'lucide-react'
+import { AlertTriangle, CalendarDays, FileWarning, ListChecks, Search } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import pb from '@/lib/pocketbase/client'
-import { chamar, dataHoraBR } from '@/lib/painel'
+import { chamar, dataBR, dataHoraBR } from '@/lib/painel'
 
 type Linha = {
   cnj: string
@@ -18,12 +18,26 @@ type Linha = {
   executor?: string
 }
 
+type Tarefa = {
+  id: string
+  titulo: string
+  cnj: string
+  cnj_fmt: string
+  parte: string
+  responsavel: string
+  quando: string
+  origem: string
+  observacao: string
+  atrasada: boolean
+}
+
 type Dashboard = {
   prazos: Linha[]
   audiencias: Linha[]
-  movimentacoes: Linha[]
-  totais: { prazos: number; audiencias: number; movimentacoes: number }
+  tarefas: Tarefa[]
+  totais: { prazos: number; audiencias: number; tarefas: number }
   erro_fonte: Record<string, string>
+  erro_tarefas: string
   limitacao?: Record<string, string>
 }
 
@@ -100,6 +114,75 @@ function Bloco({
                     {l.executor ? ' · ' + l.executor : ''}
                   </span>
                   <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Tarefas em aberto — as mesmas do Portal do Advogado e do Portal da Assistente.
+ *  Vêm da rota de tarefas do Hub com o token do usuário: sócio/admin vê a
+ *  carteira inteira, os demais veem as suas. Não é lista nova nem cópia. */
+function BlocoTarefas({ tarefas, erro }: { tarefas: Tarefa[]; erro: string }) {
+  const navigate = useNavigate()
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span className="text-[hsl(var(--chart-4))]">
+            <ListChecks size={18} />
+          </span>
+          Tarefas em aberto
+          <Badge variant="secondary" className="ml-auto font-normal">
+            {tarefas.length}
+          </Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {erro ? (
+          <div className="rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-xs">
+            <p className="font-medium">Não consegui ler as tarefas.</p>
+            <p className="mt-0.5 text-muted-foreground">{erro}</p>
+          </div>
+        ) : tarefas.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Nenhuma tarefa em aberto.
+          </p>
+        ) : (
+          <ul className="divide-y">
+            {tarefas.map((t) => (
+              <li key={t.id}>
+                <button
+                  onClick={() => (t.cnj ? navigate('/caso?cnj=' + t.cnj) : undefined)}
+                  className={
+                    'flex w-full flex-col gap-0.5 py-2.5 text-left ' +
+                    (t.cnj ? 'hover:bg-accent/50' : 'cursor-default')
+                  }
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium">{t.titulo}</span>
+                    <span
+                      className={
+                        'shrink-0 text-xs tabular-nums ' +
+                        (t.atrasada ? 'font-semibold text-destructive' : 'text-muted-foreground')
+                      }
+                    >
+                      {dataBR(t.quando) || 'sem data'}
+                    </span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {t.responsavel || 'sem responsável'}
+                    {t.parte ? ' · ' + t.parte : ''}
+                  </span>
+                  {t.cnj_fmt && (
+                    <span className="font-mono text-[11px] text-muted-foreground/80">
+                      {t.cnj_fmt}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
@@ -196,38 +279,31 @@ export default function Dashboard() {
           )}
           <div className="grid gap-4 md:grid-cols-3">
             <Bloco
-              titulo="Prazos próximos"
+              titulo="Prazos fatais próximos"
               icone={<FileWarning size={18} />}
               linhas={dados.prazos}
-              vazio="Nenhum prazo vencendo nos próximos 30 dias."
+              vazio="Nenhum prazo fatal vencendo nos próximos 30 dias."
               erroFonte={dados.erro_fonte?.prazos}
               tom="ambar"
             />
             <Bloco
-              titulo="Audiências e perícias"
+              titulo="Audiências"
               icone={<CalendarDays size={18} />}
               linhas={dados.audiencias}
               vazio="Nenhuma audiência marcada nos próximos 60 dias."
               erroFonte={dados.erro_fonte?.audiencias}
               tom="marinho"
             />
-            <Bloco
-              titulo="Movimentações que pedem atenção"
-              icone={<AlertTriangle size={18} />}
-              linhas={dados.movimentacoes}
-              vazio="Nenhuma publicação exigindo providência."
-              erroFonte={dados.erro_fonte?.publicacoes}
-              limitacaoFonte={dados.limitacao?.publicacoes}
-              tom="verde"
-            />
+            <BlocoTarefas tarefas={dados.tarefas || []} erro={dados.erro_tarefas || ''} />
           </div>
         </div>
       )}
 
       <p className="mt-6 text-xs text-muted-foreground">
-        Prazos e audiências vêm da Gestão de Prazos e da Gestão de Audiências; publicações, da
-        Central de Publicações; partes e telefone, do Hub de Cadastros. Esta tela só lê as fontes e
-        não altera nada nelas. Ver{' '}
+        Prazos fatais e audiências vêm dos eventos da Gestão de Prazos e da Gestão de Audiências no
+        Hub; tarefas vêm da mesma lista usada pelo Portal do Advogado e pelo Portal da Assistente;
+        partes e telefone, do Hub de Cadastros. Esta tela só lê as fontes e não altera nada nelas.
+        Prazo interno não entra aqui. Ver{' '}
         <Link to="/buscar" className="text-primary hover:underline">
           busca de processos
         </Link>
