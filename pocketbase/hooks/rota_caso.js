@@ -288,36 +288,91 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     if (id) cancelado[id] = true
   }
 
-  const prazos = []
-  const visto = {}
-  for (const ev of eventos.criados) {
-    const id = String(ev.origem_registro_id || ev.id)
-    if (visto[id]) continue
-    visto[id] = true
-    const p = ev.payload || {}
-    const fatal = String(p.data_vencimento_fatal || '').slice(0, 10)
-    const execId = String(p.executor_hub_id || '')
-    const prot = protocolo[id]
-    prazos.push({
-      id: id,
-      // ⚠ "tipo" do payload vem vazio em muitos prazos; o nome do tipo vive no
-      // app de prazos. Aqui vai vazio e a tela mostra "Prazo" — não inventar.
-      tipo: String(p.tipo || ''),
-      origem: String(p.origem || ''),
-      // PRAZO FATAL é a única data que conta
-      fatal: fatal,
-      executor_id: execId,
-      executor: nomePorId[execId] || (execId ? 'executor não identificado' : 'sem executor'),
-      status: cancelado[id]
-        ? 'Cancelado'
-        : prot
-          ? 'Protocolado'
-          : String(p.status || 'Não iniciado'),
-      protocolado_em: prot ? prot.em : '',
-      protocolo_numero: prot ? prot.numero : '',
-      protocolado_por: prot ? nomePorId[prot.executor_id] || '' : '',
-    })
+  // ⚠ FONTE DOS PRAZOS: a COLEÇÃO `prazos` da Gestão de Prazos, não os eventos.
+  // Motivo medido em 13/12: o evento `prazo.criado` é a FOTO do momento da
+  // criação e NUNCA é atualizado quando o prazo é remarcado (0010724-17:
+  // evento diz 24/11, a coleção tem 18/02). E há 191 eventos órfãos — registro
+  // que não existe mais na coleção —, 69 deles depois de 20/11, período do uso
+  // real. Ler evento mostrava prazo que não existe e escondia a data certa.
+  // Os eventos continuam sendo lidos só pelo que eles sabem de verdade: QUEM
+  // protocolou (o registro guarda data e número, não o autor).
+  const prazosGoogleCaso = []
+  let fontePrazosCaso = 'eventos'
+  let erroPrazosCaso = ''
+  if (hubToken) {
+    try {
+      const rga = $http.send({
+        url:
+          'https://gestao-de-prazos-30a23.shrd03-1.internal.goskip.dev' +
+          '/backend/v1/prazos/agenda?todas=1&cnj=' +
+          encodeURIComponent(cnj),
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + hubToken },
+        timeout: 40,
+      })
+      if (rga.statusCode === 200 && rga.json && Array.isArray(rga.json.itens)) {
+        for (const it of rga.json.itens) prazosGoogleCaso.push(it)
+        fontePrazosCaso = 'prazos'
+      } else if (rga.statusCode === 404) {
+        erroPrazosCaso = 'a rota de agenda da Gestão de Prazos ainda não existe'
+      } else {
+        erroPrazosCaso = 'Gestão de Prazos respondeu ' + rga.statusCode
+      }
+    } catch (err) {
+      erroPrazosCaso = 'falha ao ler a Gestão de Prazos: ' + String(err)
+    }
   }
+
+  // A coleção é a verdade quando ela responde.
+  const prazos = []
+  if (fontePrazosCaso === 'prazos') {
+    for (const it of prazosGoogleCaso) {
+      prazos.push({
+        id: it.id,
+        tipo: '', // o nome do tipo já vai no titulo (igual ao Google)
+        origem: '',
+        fatal: it.dia,
+        executor_id: it.executor_id,
+        executor: it.executor || 'sem executor',
+        status: it.status || 'Não iniciado',
+        protocolado_em: it.protocolado_em || '',
+        protocolo_numero: it.numero_protocolo || '',
+        protocolado_por: '',
+        titulo: it.titulo || '',
+        descricao: it.descricao || '',
+      })
+    }
+  } else {
+    const visto = {}
+    for (const ev of eventos.criados) {
+      const id = String(ev.origem_registro_id || ev.id)
+      if (visto[id]) continue
+      visto[id] = true
+      const p = ev.payload || {}
+      const fatal = String(p.data_vencimento_fatal || '').slice(0, 10)
+      const execId = String(p.executor_hub_id || '')
+      const prot = protocolo[id]
+      prazos.push({
+        id: id,
+        // ⚠ "tipo" do payload vem vazio em muitos prazos; o nome do tipo vive no
+        // app de prazos. Aqui vai vazio e a tela mostra "Prazo" — não inventar.
+        tipo: String(p.tipo || ''),
+        origem: String(p.origem || ''),
+        // PRAZO FATAL é a única data que conta
+        fatal: fatal,
+        executor_id: execId,
+        executor: nomePorId[execId] || (execId ? 'executor não identificado' : 'sem executor'),
+        status: cancelado[id]
+          ? 'Cancelado'
+          : prot
+            ? 'Protocolado'
+            : String(p.status || 'Não iniciado'),
+        protocolado_em: prot ? prot.em : '',
+        protocolo_numero: prot ? prot.numero : '',
+        protocolado_por: prot ? nomePorId[prot.executor_id] || '' : '',
+      })
+    }
+  } // fim do caminho antigo (eventos)
   // mais recente primeiro, pelo prazo fatal
   prazos.sort((a, b) => String(b.fatal).localeCompare(String(a.fatal)))
 
@@ -449,6 +504,8 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     adverso_texto: adversoTexto,
     prazos: prazos,
     audiencias: audiencias,
+    fonte_prazos: fontePrazosCaso,
+    erro_prazos: erroPrazosCaso,
     publicacoes: [],
     pecas: [],
     resumo: resumo,
