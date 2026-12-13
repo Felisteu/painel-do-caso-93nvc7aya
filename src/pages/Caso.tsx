@@ -80,6 +80,9 @@ type Ficha = {
   prescricao_observacao: string
   pecas_nos_autos: { id_pje: string; peca: string; chars: number }[]
   ausencia_suspeita: { peca: string; motivo: string; marca: string; aviso: string }[]
+  contrato_em_vigor?: boolean
+  contrato_em_vigor_trecho?: string
+  prescricao_aplicavel?: boolean
   fase_atual: string
   decisoes: { tipo: string; id_pje: string; dispositivo: string }[]
   fontes: { campo: string; id_pje: string; trecho: string }[]
@@ -634,6 +637,17 @@ export default function Caso() {
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Prescrição
                     </p>
+                    {ficha.contrato_em_vigor && (
+                      <div className="mt-1 rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-900">
+                        <p className="font-semibold">
+                          Contrato em vigor — não há prescrição a declarar
+                        </p>
+                        <p className="mt-0.5">
+                          A própria inicial diz: “{ficha.contrato_em_vigor_trecho}”. Sem
+                          desligamento não há TRCT nem prazo prescricional em curso.
+                        </p>
+                      </div>
+                    )}
                     {ficha.prescricao_observacao ? (
                       <p className="mt-1 text-xs leading-relaxed">{ficha.prescricao_observacao}</p>
                     ) : (
