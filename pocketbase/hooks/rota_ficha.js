@@ -537,14 +537,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
   }
 
-  console.log(
-    '[ficha] resultado: ' +
-      resultadoDecisoes.length +
-      ' | sentencas blocos: ' +
-      blocosDe('sentenca').length +
-      ' | acordaos: ' +
-      blocosDe('acordao_ro').length,
-  )
+  // console.log de diagnóstico removido em 13/12 depois de medir: deu 7
+  // resultados (3 sentenças e acórdãos). O log cumpriu o papel e sai do código.
 
   // ---------- 6. documentos: medido × inferido, SEPARADOS ----------
   const pecasNosAutos = []
