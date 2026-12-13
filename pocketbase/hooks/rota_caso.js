@@ -401,6 +401,51 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
   }
   audiencias.sort((a, b) => String(b.data_hora).localeCompare(String(a.data_hora)))
 
+  // ---------------- preparação da audiência (régua da assistente) --------
+  // Pedido do André (13/12): a preparação da audiência é da ESTHER, na coluna
+  // do meio do Portal da Assistente — "não entraria como se fosse prazo".
+  // Aqui é só LEITURA, o mesmo que ela já vê lá: nada é marcado daqui e nada
+  // duplica no portal dela (caminho A, escolhido por ele).
+  // A fonte é o Portal da Assistente (61022), que consome a régua da própria
+  // audiência na Gestão de Audiências (54265) — dona do dado.
+  let preparacao = []
+  let erroPreparacao = ''
+  let fontePreparacao = ''
+  if (hubToken) {
+    try {
+      const portaUrl = 'https://portal-da-assistente-juridica-cr-632cd.shrd03-1.internal.goskip.dev'
+      const rp = $http.send({
+        url: portaUrl + '/backend/v1/regua/tarefas',
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + hubToken },
+        timeout: 30,
+      })
+      if (rp.statusCode === 200 && rp.json && Array.isArray(rp.json.itens)) {
+        const alvo = N(cnj)
+        for (const it of rp.json.itens) {
+          const a = it.audiencia || {}
+          if (N(a.numero_cnj) !== alvo) continue
+          preparacao.push({
+            audiencia_id: String(it.audiencia_id || ''),
+            tarefa: String(it.tarefa || ''),
+            data: String(it.data || '').slice(0, 10),
+            dias: typeof it.dias === 'number' ? it.dias : Number(it.dias || 0),
+            data_audiencia: String(a.data_hora || '').slice(0, 10),
+            tipo_audiencia: String(a.tipo || ''),
+          })
+        }
+        preparacao.sort((x, y) => String(x.data).localeCompare(String(y.data)))
+        fontePreparacao = 'regua'
+      } else if (rp.statusCode === 401 || rp.statusCode === 403) {
+        erroPreparacao = 'sua sessão no Hub expirou'
+      } else {
+        erroPreparacao = 'Portal da Assistente respondeu ' + rp.statusCode
+      }
+    } catch (err) {
+      erroPreparacao = 'falha ao ler a régua: ' + String(err)
+    }
+  }
+
   // ⚠ LIMITAÇÃO CONHECIDA ≠ FALHA: publicação sem prazo e peças não ligadas
   // são limites do desenho, não erro de leitura. Vão em `limitacao` para a tela
   // não pintar alarme em todo caso (alarme permanente ninguém lê).
@@ -505,6 +550,9 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     adverso_texto: adversoTexto,
     prazos: prazos,
     audiencias: audiencias,
+    preparacao: preparacao,
+    fonte_preparacao: fontePreparacao,
+    erro_preparacao: erroPreparacao,
     fonte_prazos: fontePrazosCaso,
     erro_prazos: erroPrazosCaso,
     publicacoes: [],
