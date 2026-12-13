@@ -345,11 +345,13 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
   }
   audiencias.sort((a, b) => String(b.data_hora).localeCompare(String(a.data_hora)))
 
-  if (!erroFonte.publicacoes)
-    erroFonte.publicacoes =
-      'pelo token do Hub não se lê publicação que ainda não gerou prazo — isso é da Central de Publicações'
-  if (!erroFonte.pecas)
-    erroFonte.pecas = 'as peças vivem no Acervo e ainda não estão ligadas a este Painel'
+  // ⚠ LIMITAÇÃO CONHECIDA ≠ FALHA: publicação sem prazo e peças não ligadas
+  // são limites do desenho, não erro de leitura. Vão em `limitacao` para a tela
+  // não pintar alarme em todo caso (alarme permanente ninguém lê).
+  const limitacao = {}
+  limitacao.publicacoes =
+    'pelo token do Hub só se vê publicação que já gerou prazo. As demais ficam na Central de Publicações'
+  limitacao.pecas = 'as peças vivem no Acervo e ainda não estão ligadas a este Painel'
 
   // ---------------- banco do Painel ----------------
   let resumo = null
@@ -424,6 +426,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     cnj: cnj,
     cnj_formatado: fmt,
     erro_fonte: erroFonte,
+    limitacao: limitacao,
     processo: processo
       ? {
           status: processo.status || '',
