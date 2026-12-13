@@ -49,6 +49,46 @@ type Preparacao = {
   tipo_audiencia: string
 }
 
+type PedidoFicha = {
+  pedido: string
+  valor: number | null
+  trecho?: string
+  id_pje?: string
+}
+
+type AVerificar = { campo: string; motivo: string; fonte?: string }
+
+type Ficha = {
+  reclamante: string
+  reclamante_cpf: string
+  reclamada: string
+  reclamada_cnpj: string
+  funcao: string
+  data_admissao: string
+  data_desligamento: string
+  tipo_desligamento: string
+  salario: number | null
+  valor_da_causa: number | null
+  soma_pedidos: number
+  pedidos: PedidoFicha[]
+  teses_inicial: PedidoFicha[]
+  teses_defesa: PedidoFicha[]
+  data_distribuicao: string
+  data_distribuicao_fonte?: string
+  prescricao_quinquenal: string
+  prescricao_bienal: string
+  prescricao_observacao: string
+  pecas_nos_autos: { id_pje: string; peca: string; chars: number }[]
+  ausencia_suspeita: { peca: string; motivo: string; marca: string; aviso: string }[]
+  fase_atual: string
+  decisoes: { tipo: string; id_pje: string; dispositivo: string }[]
+  fontes: { campo: string; id_pje: string; trecho: string }[]
+  a_verificar: AVerificar[]
+  versao?: number
+  estado?: string
+  atualizado_em?: string
+}
+
 type Caso = {
   nivel: string
   cnj: string
@@ -124,6 +164,11 @@ function Copiar({ texto, rotulo }: { texto: string; rotulo: string }) {
   )
 }
 
+// Marca de campo sem fonte: a regra do Fernando (marcação em amarelo)
+function AVerificar() {
+  return <span className="bg-yellow-200 px-1 text-xs font-semibold text-black">A VERIFICAR</span>
+}
+
 function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[130px_1fr] gap-2 py-0.5 text-sm">
@@ -155,6 +200,48 @@ export default function Caso() {
 
   const [textoRestrito, setTextoRestrito] = useState('')
   const [salvandoRestrito, setSalvandoRestrito] = useState(false)
+
+  // ---- Ficha Jurídica (13/12) ----
+  const [ficha, setFicha] = useState<Ficha | null>(null)
+  const [erroFicha, setErroFicha] = useState('')
+  const [carregandoFicha, setCarregandoFicha] = useState(false)
+  const [consolidando, setConsolidando] = useState(false)
+  const [contradicao, setContradicao] = useState<
+    { campo: string; antes: string; agora: string; aviso: string }[] | null
+  >(null)
+
+  async function carregarFicha() {
+    setCarregandoFicha(true)
+    setErroFicha('')
+    try {
+      const r = await chamar<{ ok: boolean; ficha: Ficha | null }>(
+        '/backend/v1/painel/ficha?cnj=' + cnj,
+      )
+      setFicha(r.ficha)
+    } catch (e) {
+      setErroFicha(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCarregandoFicha(false)
+    }
+  }
+
+  async function consolidar() {
+    setConsolidando(true)
+    setErroFicha('')
+    setContradicao(null)
+    try {
+      const r = await chamar<{ ok: boolean; ficha?: Ficha; contradicao?: any[] }>(
+        '/backend/v1/painel/ficha',
+        { method: 'POST', body: { cnj, gravar: true } },
+      )
+      if (r.ficha) setFicha(r.ficha)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      setErroFicha(msg)
+    } finally {
+      setConsolidando(false)
+    }
+  }
 
   async function recarregar() {
     setCarregando(true)
@@ -421,6 +508,7 @@ export default function Caso() {
       <Tabs value={aba} onValueChange={(v) => navigate('/caso?cnj=' + cnj + '&aba=' + v)}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="visao">Visão do caso</TabsTrigger>
+          <TabsTrigger value="ficha">Ficha jurídica</TabsTrigger>
           <TabsTrigger value="resumo">Resumo</TabsTrigger>
           <TabsTrigger value="linha">Linha do tempo</TabsTrigger>
           <TabsTrigger value="pecas">Peças</TabsTrigger>
@@ -430,6 +518,197 @@ export default function Caso() {
             </TabsTrigger>
           )}
         </TabsList>
+
+        {/* ===== FICHA JURÍDICA — os 9 campos do Expert Fernando Rolla ===== */}
+        <TabsContent value="ficha" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <div>
+                <CardTitle className="text-base">Ficha jurídica do caso</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Montada do que já foi extraído no Acervo — sem reler peça e sem gastar leitura.
+                  Campo sem fonte aparece como{' '}
+                  <span className="bg-yellow-200 px-1 text-black">A VERIFICAR</span>.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={carregarFicha}
+                  disabled={carregandoFicha}
+                >
+                  {carregandoFicha ? 'Lendo…' : 'Ler ficha'}
+                </Button>
+                <Button size="sm" onClick={consolidar} disabled={consolidando}>
+                  {consolidando ? 'Consolidando…' : 'Consolidar do Acervo'}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {erroFicha && (
+                <div className="mb-3 rounded-md border border-[hsl(var(--chart-3))]/40 bg-[hsl(var(--chart-3))]/10 p-3 text-xs">
+                  <p className="font-medium">Não consegui consolidar.</p>
+                  <p className="mt-0.5 text-muted-foreground">{erroFicha}</p>
+                </div>
+              )}
+              {!ficha && !erroFicha && (
+                <p className="py-3 text-sm text-muted-foreground">
+                  Nenhuma ficha gravada para este CNJ. Use “Consolidar do Acervo” para montar a
+                  partir das peças já extraídas.
+                </p>
+              )}
+              {ficha && (
+                <div className="space-y-4 text-sm">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Partes e contrato
+                    </p>
+                    <Linha rotulo="Reclamante">
+                      {ficha.reclamante || <AVerificar />}
+                      {ficha.reclamante_cpf && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          CPF {ficha.reclamante_cpf}
+                        </span>
+                      )}
+                    </Linha>
+                    <Linha rotulo="Reclamada">
+                      {ficha.reclamada || <AVerificar />}
+                      {ficha.reclamada_cnpj && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          CNPJ {ficha.reclamada_cnpj}
+                        </span>
+                      )}
+                    </Linha>
+                    <Linha rotulo="Função">{ficha.funcao || <AVerificar />}</Linha>
+                    <Linha rotulo="Admissão">{dataBR(ficha.data_admissao) || <AVerificar />}</Linha>
+                    <Linha rotulo="Desligamento">
+                      {dataBR(ficha.data_desligamento) || <AVerificar />}
+                      {ficha.tipo_desligamento ? ' · ' + ficha.tipo_desligamento : ''}
+                    </Linha>
+                    <Linha rotulo="Salário">
+                      {ficha.salario !== null ? dinheiro(ficha.salario) : <AVerificar />}
+                    </Linha>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Pedidos ({ficha.pedidos.length})
+                    </p>
+                    <ul className="mt-1 space-y-1">
+                      {ficha.pedidos.map((p, i) => (
+                        <li key={i} className="flex items-start justify-between gap-3">
+                          <span className="text-sm leading-snug">
+                            {p.pedido}
+                            {p.id_pje && (
+                              <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                                {p.id_pje}
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-xs font-semibold tabular-nums">
+                            {p.valor !== null ? (
+                              dinheiro(p.valor)
+                            ) : (
+                              <span className="text-muted-foreground">liquidação</span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Soma dos pedidos com valor declarado:{' '}
+                      <strong>{dinheiro(ficha.soma_pedidos)}</strong>
+                      {ficha.valor_da_causa !== null && (
+                        <>
+                          {' '}
+                          · valor da causa: <strong>{dinheiro(ficha.valor_da_causa)}</strong>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Prescrição
+                    </p>
+                    {ficha.prescricao_observacao ? (
+                      <p className="mt-1 text-xs leading-relaxed">{ficha.prescricao_observacao}</p>
+                    ) : (
+                      <p className="mt-1">
+                        <AVerificar /> sem data de distribuição ou desligamento
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Peças nos autos ({ficha.pecas_nos_autos.length}) — medido
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                      {ficha.pecas_nos_autos.map((p) => p.id_pje + ' ' + p.peca).join(' · ')}
+                    </p>
+                  </div>
+
+                  {ficha.ausencia_suspeita.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Ausência suspeita — inferido, não afirmado
+                      </p>
+                      <ul className="mt-1 space-y-1">
+                        {ficha.ausencia_suspeita.map((a, i) => (
+                          <li key={i} className="text-xs text-muted-foreground">
+                            <span className="bg-yellow-200 px-1 font-semibold text-black">
+                              {a.marca}
+                            </span>{' '}
+                            {a.peca} — {a.aviso}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Fase e decisões
+                    </p>
+                    <Linha rotulo="Fase">{ficha.fase_atual || <AVerificar />}</Linha>
+                    {ficha.decisoes.map((d, i) => (
+                      <p key={i} className="mt-1 text-xs">
+                        <strong>{d.tipo}</strong>{' '}
+                        <span className="font-mono text-muted-foreground">{d.id_pje}</span>
+                        {d.dispositivo ? ' — ' + d.dispositivo.slice(0, 220) : ''}
+                      </p>
+                    ))}
+                  </div>
+
+                  {ficha.a_verificar.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        A verificar ({ficha.a_verificar.length})
+                      </p>
+                      <ul className="mt-1 space-y-1">
+                        {ficha.a_verificar.map((a, i) => (
+                          <li key={i} className="text-xs">
+                            <span className="bg-yellow-200 px-1 font-semibold text-black">
+                              A VERIFICAR
+                            </span>{' '}
+                            <strong>{a.campo}</strong> — {a.motivo}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-muted-foreground">
+                    Versão {ficha.versao ?? 1}
+                    {ficha.atualizado_em ? ' · ' + dataHoraBR(ficha.atualizado_em) : ''}
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         <TabsContent value="visao" className="mt-4 space-y-4">
           <Card>
