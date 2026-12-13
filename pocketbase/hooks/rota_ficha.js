@@ -498,7 +498,14 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       if (Array.isArray(arr) && arr.length) {
         const itens = []
         for (let k = 0; k < arr.length; k++) {
-          const it = arr[k] && arr[k].valor !== undefined ? arr[k].valor : arr[k]
+          // ⚠ O item traz o campo `valor` (dinheiro), e eu confundia isso com o
+          // envelope {valor, trecho} da extração. Quando `valor` era null, o
+          // item virava null e a sentença sumia (medido 13/12: 5 blocos de
+          // sentença, 0 resultados). Regra: se tem `pedido`, é o item.
+          let it = arr[k]
+          if (it && typeof it === 'object' && it.pedido === undefined) {
+            if (it.valor && typeof it.valor === 'object') it = it.valor
+          }
           if (!it || typeof it !== 'object') continue
           const nome = String(it.pedido || '').slice(0, 140)
           if (!nome) continue
