@@ -241,11 +241,54 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   const tipoDeslig = primeiro(ini, 'tipo_desligamento')
   const salario = primeiro(ini, 'salario')
   const valorCausa = primeiro(ini, 'valor_da_causa')
-  const distribuicao = primeiro(ini, 'data_de_distribuicao')
+  let distribuicao = primeiro(ini, 'data_de_distribuicao')
 
-  if (!desligamento) marcar('data_desligamento', 'não veio na extração da inicial', ini)
-  if (!distribuicao) marcar('data_distribuicao', 'não veio na extração — buscar no Hub', ini)
   if (!admissao) marcar('data_admissao', 'não veio na extração da inicial', ini)
+  if (!desligamento) marcar('data_desligamento', 'não veio na extração da inicial', ini)
+
+  // ⚠ DATA DE DISTRIBUIÇÃO — SEGUNDA FONTE (13/12): a inicial não traz a data
+  // de protocolo (o carimbo de autuação fica no rodapé, que a extração não lê).
+  // O Hub tem o processo, mas o campo `data_distribuicao` dele também veio
+  // vazio no Cristiano (medido). Então: tenta o Hub; se ele também não tiver,
+  // NÃO inventa — fica A VERIFICAR, porque disso depende a prescrição.
+  let distribuicaoFonte = distribuicao ? 'extração da inicial' : ''
+  if (!distribuicao && hubTok) {
+    try {
+      const HUB = String(
+        $secrets.get('HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
+      )
+        .trim()
+        .replace(/\/+$/, '')
+      const rp = $http.send({
+        url:
+          HUB +
+          '/api/collections/processos/records?perPage=1&fields=numero_processo,data_distribuicao&filter=' +
+          encodeURIComponent('numero_processo = "' + cnj + '"'),
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + hubTok },
+        timeout: 20,
+      })
+      if (rp.statusCode === 200 && rp.json && rp.json.items && rp.json.items.length) {
+        const dd = String(rp.json.items[0].data_distribuicao || '').slice(0, 10)
+        if (dd) {
+          distribuicao = {
+            valor: dd,
+            trecho: 'Hub de Cadastros (processo)',
+            id_pje: '',
+            peca: 'hub',
+          }
+          distribuicaoFonte = 'Hub de Cadastros'
+        }
+      }
+    } catch (_) {}
+  }
+  if (!distribuicao) {
+    marcar(
+      'data_distribuicao',
+      'não veio na extração nem no Hub — sem ela a prescrição não é calculada',
+      ini,
+    )
+  }
 
   const pedidos = todasListas(ini, 'pedidos')
   const tesesInicial = todasListas(ini, 'teses_da_inicial')
@@ -287,9 +330,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       if (desligamento && desligamento.valor) {
         const dx = new Date(String(desligamento.valor).slice(0, 10) + 'T12:00:00Z')
         if (!isNaN(dx.getTime())) {
-          const b = new Date(dx.getTime())
-          b.setUTCFullYear(b.getUTCFullYear() + 2)
-          bien = iso(b)
+          const bb = new Date(dx.getTime())
+          bb.setUTCFullYear(bb.getUTCFullYear() + 2)
+          bien = iso(bb)
           obsPresc += ' Bienal: 2 anos contados do desligamento (' + iso(dx) + ') → ' + bien + '.'
         }
       } else {
@@ -436,6 +479,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     teses_defesa: tesesDefesa,
     preliminares: preliminares,
     data_distribuicao: distribuicao ? String(distribuicao.valor).slice(0, 10) : '',
+    data_distribuicao_fonte: distribuicaoFonte,
     prescricao_quinquenal: quin,
     prescricao_bienal: bien,
     prescricao_observacao: obsPresc,
