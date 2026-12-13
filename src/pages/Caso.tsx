@@ -232,7 +232,7 @@ export default function Caso() {
     try {
       const r = await chamar<{ ok: boolean; ficha?: Ficha; contradicao?: any[] }>(
         '/backend/v1/painel/ficha',
-        { method: 'POST', body: { cnj, gravar: true } },
+        { metodo: 'POST', corpo: { cnj, gravar: true } },
       )
       if (r.ficha) setFicha(r.ficha)
     } catch (e) {
@@ -266,6 +266,8 @@ export default function Caso() {
       return
     }
     recarregar()
+    // a ficha vem junto: a aba não pode abrir vazia esperando um clique
+    carregarFicha()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cnj, navigate])
 
