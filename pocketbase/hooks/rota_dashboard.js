@@ -2,24 +2,31 @@
 ///
 /// Painel do Caso (app 89339) — "O que pede atenção".
 ///
-/// PADRÃO DOS OUTROS APPS: nada de segredo de serviço. A rota usa o MESMO token
-/// do Hub que o usuário usou para entrar e lê o Hub com ele. `eventos` e as
-/// coleções de processo/cliente aceitam qualquer usuário autenticado do Hub.
+/// Sem segredo de serviço: usa o token do Hub do próprio usuário, que o front
+/// manda em `X-Hub-Token`. É o padrão dos outros apps do escritório.
 ///
-/// FONTES (todas no Hub, todas com o token do usuário):
-///   eventos tipo=prazo.criado        → prazos (payload: data_vencimento_fatal,
-///                                      data_nosso_prazo, status, executor_hub_id)
-///   eventos tipo=audiencia.criada    → audiências (payload: data_hora, tipo,
-///                                      modalidade, status, cliente)
-///   eventos tipo=audiencia.remarcada → mesma informação, é preciso desempatar
-///   processos / processo_clientes / clientes / adversos → nome das partes
+/// FONTES (todas no Hub):
+///   eventos prazo.criado        → prazo (payload: data_vencimento_fatal,
+///                                  data_nosso_prazo, status)
+///   eventos prazo.protocolado   → o prazo foi cumprido (fecha o registro)
+///   eventos prazo.cancelado     → o prazo caiu (fecha o registro)
+///   eventos audiencia.criada / audiencia.remarcada → audiência
+///   processos, processo_clientes, clientes → nome da parte, casado por CNJ
 ///
-/// ⚠ O QUE ESTE CAMINHO NÃO ENXERGA (declarado, não escondido):
-///   - prazo já protocolado/cancelado aparece com o status do evento, não o
-///     estado atual do app de prazos;
-///   - publicação: o Hub só tem eventos de publicação que geraram prazo. As que
-///     exigem providência e AINDA não geraram prazo não aparecem aqui — o
-///     bloco fica vazio e a tela diz por quê.
+/// ⚠ DEFEITO QUE ESTA VERSÃO CORRIGE (medido em 12/12): a versão anterior só
+/// olhava `prazo.criado` e o `status` do payload. O `status` do payload de
+/// criação é sempre "Não iniciado" — então prazo JÁ PROTOCOLADO voltava a
+/// aparecer como pendente. Dos 47 prazos vencidos na janela, 35 tinham evento
+/// de protocolado/cancelado. "Protocolado" não é status de criação: é um evento
+/// separado, que precisa ser cruzado por `origem_registro_id`.
+///
+/// ⚠ JANELA: só os próximos 30 dias. Prazo com vencimento no passado NÃO entra
+/// aqui — "o que pede atenção" é o que vem; o que passou sem baixa é assunto da
+/// Gestão de Prazos, e misturar os dois enche a tela de passado.
+///
+/// ⚠ LIMITE CONHECIDO: o Hub não tem publicação que exija providência e ainda
+/// não tenha gerado prazo. Vai em `limitacao` (não em `erro_fonte`), para a tela
+/// não pintar alarme onde não há falha.
 ///
 /// REGRA JSVM: toda a lógica inline no callback.
 routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
@@ -33,13 +40,6 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     .trim()
     .replace(/\/+$/, '')
 
-  // o token do Hub do próprio usuário — vem no Authorization desta chamada
-  // só quando o front manda; senão tentamos o token guardado no registro local?
-  //
-  // ⚠ NÃO: o PocketBase não guarda o token do Hub. Por isso o front manda o
-  // token do Hub no header X-Hub-Token (ele o tem desde o login) — e só para
-  // esta leitura. Sem ele a rota responde "fonte_sem_credencial" em vez de
-  // fingir vazio.
   const hubToken = String(e.request.header.get('X-Hub-Token') || '')
     .replace(/^Bearer\s+/i, '')
     .trim()
@@ -62,11 +62,12 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
       audiencias: [],
       movimentacoes: [],
       totais: { prazos: 0, audiencias: 0, movimentacoes: 0 },
-      erro_fonte: { prazos: msg, audiencias: msg, publicacoes: msg, hub: msg },
+      erro_fonte: { prazos: msg, audiencias: msg, hub: msg },
+      limitacao: {},
     })
   }
 
-  // ---------------- processos e partes (Hub) ----------------
+  // ---------------- processos e partes ----------------
   const procPorCnj = {}
   const clientePorProc = {}
   try {
@@ -115,62 +116,90 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     return p ? clientePorProc[p.id] || '' : ''
   }
 
-  // ---------------- eventos: prazos e audiências ----------------
-  const eventos = { prazos: [], audiencias: [] }
+  // ---------------- eventos ----------------
+  // lê 800 eventos recentes: cobre os prazos da janela + os fechamentos deles
+  const evPrazos = []
+  const evFechados = []
+  const evAudiencias = []
   try {
-    // 250 eventos mais recentes de cada tipo — cobre a janela dos blocos
-    const filtroPrazo = encodeURIComponent(
-      'tipo = "prazo.criado" && payload.origem != "smoke-test"',
-    )
-    const filtroAud = encodeURIComponent(
-      'tipo = "audiencia.criada" || tipo = "audiencia.remarcada"',
-    )
+    const campos = 'fields=tipo,numero_cnj,payload,origem_registro_id,created'
+
     const r1 = $http.send({
       url:
         HUB +
-        '/api/collections/eventos/records?perPage=250&sort=-created&fields=tipo,numero_cnj,payload,origem_registro_id&filter=' +
-        filtroPrazo,
+        '/api/collections/eventos/records?perPage=500&sort=-created&' +
+        campos +
+        '&filter=' +
+        encodeURIComponent('tipo = "prazo.criado"'),
       method: 'GET',
       headers: H,
       timeout: 30,
     })
-    if (r1.statusCode === 200 && r1.json) eventos.prazos = r1.json.items || []
+    if (r1.statusCode === 200 && r1.json) evPrazos.push(...(r1.json.items || []))
     else if (r1.statusCode === 401 || r1.statusCode === 403)
       erroFonte.prazos = 'sessão do Hub expirou'
     else erroFonte.prazos = 'Hub respondeu ' + r1.statusCode
 
-    const r2 = $http.send({
+    const r1b = $http.send({
       url:
         HUB +
-        '/api/collections/eventos/records?perPage=250&sort=-created&fields=tipo,numero_cnj,payload,origem_registro_id&filter=' +
-        filtroAud,
+        '/api/collections/eventos/records?perPage=500&sort=-created&' +
+        campos +
+        '&filter=' +
+        encodeURIComponent('tipo = "prazo.protocolado" || tipo = "prazo.cancelado"'),
       method: 'GET',
       headers: H,
       timeout: 30,
     })
-    if (r2.statusCode === 200 && r2.json) eventos.audiencias = r2.json.items || []
+    if (r1b.statusCode === 200 && r1b.json) evFechados.push(...(r1b.json.items || []))
+    else if (!erroFonte.prazos) erroFonte.prazos = 'Hub respondeu ' + r1b.statusCode
+
+    const r2 = $http.send({
+      url:
+        HUB +
+        '/api/collections/eventos/records?perPage=400&sort=-created&' +
+        campos +
+        '&filter=' +
+        encodeURIComponent('tipo = "audiencia.criada" || tipo = "audiencia.remarcada"'),
+      method: 'GET',
+      headers: H,
+      timeout: 30,
+    })
+    if (r2.statusCode === 200 && r2.json) evAudiencias.push(...(r2.json.items || []))
     else if (r2.statusCode === 401 || r2.statusCode === 403)
       erroFonte.audiencias = 'sessão do Hub expirou'
     else erroFonte.audiencias = 'Hub respondeu ' + r2.statusCode
   } catch (err) {
-    erroFonte.prazos = 'falha ao ler eventos: ' + String(err)
-    erroFonte.audiencias = erroFonte.prazos
+    if (!erroFonte.prazos) erroFonte.prazos = 'falha ao ler eventos: ' + String(err)
+    if (!erroFonte.audiencias) erroFonte.audiencias = 'falha ao ler eventos: ' + String(err)
   }
 
-  // prazo: um por registro de origem, vale o evento MAIS NOVO (já vem ordenado)
+  // prazo FECHADO: qualquer protocolado/cancelado encerra aquele registro
+  const fechado = {}
+  for (const ev of evFechados) {
+    const id = String(ev.origem_registro_id || '')
+    if (id) fechado[id] = ev.tipo === 'prazo.cancelado' ? 'Cancelado' : 'Protocolado'
+  }
+
+  // ---------------- prazos: próximos 30 dias, sem os fechados ----------------
   const prazoVisto = {}
   const blocoPrazos = []
-  for (const ev of eventos.prazos) {
+  for (const ev of evPrazos) {
     const id = String(ev.origem_registro_id || ev.id)
-    if (prazoVisto[id]) continue
+    if (prazoVisto[id]) continue // o mais recente vale
     prazoVisto[id] = true
+
     const p = ev.payload || {}
     const venc = String(p.data_vencimento_fatal || '').slice(0, 10)
-    const st = String(p.status || '')
     if (!venc) continue
-    // janela: últimos 7 e próximos 30 dias; fora os encerrados
-    if (venc < emDias(-7) || venc > emDias(30)) continue
+    // só o que ainda vai vencer: hoje até +30 dias
+    if (venc < iso(hoje) || venc > emDias(30)) continue
+    // já cumprido ou cancelado (por evento, não pelo status da criação)
+    if (fechado[id]) continue
+    // e também pelo status de criação, que às vezes vem certo
+    const st = String(p.status || '')
     if (st === 'Concluído' || st === 'Protocolado' || st === 'Cancelado') continue
+
     blocoPrazos.push({
       cnj: N(ev.numero_cnj),
       cnj_fmt: String(ev.numero_cnj || ''),
@@ -183,20 +212,22 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
   }
   blocoPrazos.sort((a, b) => String(a.quando).localeCompare(String(b.quando)))
 
-  // audiência: vale o evento mais novo por registro; só as dos próximos 60 dias
+  // ---------------- audiências: de hoje a +60 dias ----------------
   const audVisto = {}
   const blocoAud = []
-  for (const ev of eventos.audiencias) {
+  for (const ev of evAudiencias) {
     const id = String(ev.origem_registro_id || ev.id)
     if (audVisto[id]) continue
     audVisto[id] = true
+
     const a = ev.payload || {}
     const quando = String(a.data_hora || '')
       .slice(0, 16)
       .replace('T', ' ')
     if (!quando) continue
     const dia = quando.slice(0, 10)
-    if (dia < emDias(-1) || dia > emDias(60)) continue
+    if (dia < iso(hoje) || dia > emDias(60)) continue
+
     blocoAud.push({
       cnj: N(ev.numero_cnj),
       cnj_fmt: String(ev.numero_cnj || ''),
@@ -212,10 +243,6 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
   }
   blocoAud.sort((a, b) => String(a.quando).localeCompare(String(b.quando)))
 
-  // publicação: o Hub não guarda as que exigem providência e ainda não geraram
-  // prazo. Devolvemos vazio COM a explicação, nunca um zero mudo. Isso é
-  // LIMITAÇÃO conhecida, não falha de leitura — vai em campo separado para a
-  // tela não pintar alarme onde não há erro (alarme sempre ligado = alarme ignorado).
   const limitacao = {
     publicacoes:
       'pelo token do Hub só se vê publicação que já gerou prazo. As que exigem providência e ainda não geraram ficam na Central de Publicações',
