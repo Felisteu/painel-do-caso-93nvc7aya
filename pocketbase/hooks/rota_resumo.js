@@ -39,6 +39,17 @@ routerAdd('POST', '/backend/v1/painel/resumo', (e) => {
     for (const c of campos) {
       if (b[c] !== undefined) rec.set(c, String(b[c] || '').slice(0, 8000))
     }
+    // ⚠ LIBERAÇÃO PARA A MARLI (13/12): é ato do advogado, e só ele faz.
+    // Sem isso a Marli responde "resumo não liberado" e encaminha à equipe.
+    // Revogar = mandar liberado_marli: false — o rastro de quem liberou fica.
+    if (b.liberado_marli !== undefined) {
+      rec.set('liberado_marli', b.liberado_marli === true)
+      rec.set('liberado_por', e.auth.getString('name') || e.auth.getString('email'))
+      rec.set('liberado_em', new Date().toISOString().replace('T', ' '))
+    }
+    if (b.sigiloso !== undefined) rec.set('sigiloso', b.sigiloso === true)
+    if (b.status_curto !== undefined)
+      rec.set('status_curto', String(b.status_curto || '').slice(0, 2000))
     if (b.proxima_data !== undefined) rec.set('proxima_data', String(b.proxima_data || ''))
     if (b.fontes !== undefined) rec.set('fontes', b.fontes)
     rec.set('estado', 'atualizado')
