@@ -2,14 +2,16 @@
 ///
 /// Painel do Caso (app 89339) — busca de processos.
 ///
-/// PADRÃO DOS OUTROS APPS: token do Hub no header `X-Hub-Token`. Nada de
-/// segredo de serviço.
+/// Token do Hub do usuário (`X-Hub-Token`). Sem segredo próprio.
 ///
-/// Aceita CNJ com ou sem máscara, e nome do cliente OU do adverso, em qualquer
-/// polo (item 2 do documento). Resultados separados em Ativos e Arquivados
-/// (item 3).
+/// ⚠ ADVERSO — DEFEITO CORRIGIDO EM 13/12: a busca lia `processos.adverso_id`,
+/// que só existe em 43 dos 345 processos. O adverso de verdade está na tabela
+/// de vínculo `processo_adversos` (336 de 345 têm). Por isso buscar por nome de
+/// adverso devolvia zero. Agora lê o vínculo, e o campo antigo é só o plano B.
 ///
-/// REGRA JSVM: tudo inline no callback.
+/// O resultado mostra o adverso com o polo: "FULANO (Reclamado)".
+///
+/// REGRA JSVM: toda a lógica inline no callback.
 routerAdd('GET', '/backend/v1/painel/busca', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
   if (!e.auth.getString('nivel')) return e.json(403, { erro: 'usuário sem nível de acesso' })
@@ -51,7 +53,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
     const rp = $http.send({
       url:
         HUB +
-        '/api/collections/processos/records?perPage=500&fields=id,numero_processo,status,vara,comarca,tribunal',
+        '/api/collections/processos/records?perPage=500&fields=id,numero_processo,status,vara,comarca,tribunal,tipo_acao,adverso_id,adverso_polo',
       method: 'GET',
       headers: H,
       timeout: 30,
@@ -66,7 +68,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
         erro: 'sessão do Hub expirou — saia e entre de novo',
       })
     }
-    if (!(rp.statusCode === 200) || !rp.json) {
+    if (rp.statusCode !== 200 || !rp.json) {
       return e.json(502, { erro: 'Hub respondeu ' + rp.statusCode })
     }
 
@@ -90,7 +92,7 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
     }
 
     const ra = $http.send({
-      url: HUB + '/api/collections/adversos/records?perPage=500&fields=id,nome_completo',
+      url: HUB + '/api/collections/adversos/records?perPage=500&fields=id,nome',
       method: 'GET',
       headers: H,
       timeout: 30,
@@ -99,8 +101,8 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
     if (ra.statusCode === 200 && ra.json) {
       for (const a of ra.json.items || []) {
         adversos[a.id] = {
-          nome: a.nome_completo || '',
-          alvo: String(a.nome_completo || '')
+          nome: String(a.nome || a.nome_completo || ''),
+          alvo: String(a.nome || '')
             .toLowerCase()
             .normalize('NFD')
             .replace(/[\u0300-\u036f]/g, ''),
@@ -121,17 +123,21 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
       for (const l of rpc.json.items || []) cliDoProc[l.processo_id] = l.cliente_id
     }
 
+    // ⚠ a tabela de vínculo é a fonte do adverso (campo antigo é plano B)
     const rpa = $http.send({
       url:
         HUB +
-        '/api/collections/processo_adversos/records?perPage=500&fields=processo_id,adverso_id',
+        '/api/collections/processo_adversos/records?perPage=500&fields=processo_id,adverso_id,polo',
       method: 'GET',
       headers: H,
       timeout: 30,
     })
-    const advDoProc = {}
+    const advsDoProc = {}
     if (rpa.statusCode === 200 && rpa.json) {
-      for (const l of rpa.json.items || []) advDoProc[l.processo_id] = l.adverso_id
+      for (const l of rpa.json.items || []) {
+        if (!advsDoProc[l.processo_id]) advsDoProc[l.processo_id] = []
+        advsDoProc[l.processo_id].push({ id: l.adverso_id, polo: String(l.polo || '') })
+      }
     }
 
     const ativos = []
@@ -139,17 +145,30 @@ routerAdd('GET', '/backend/v1/painel/busca', (e) => {
     for (const p of rp.json.items || []) {
       const cnj = p.numero_processo || ''
       const cli = clientes[cliDoProc[p.id]] || { nome: '', alvo: '' }
-      const adv = adversos[advDoProc[p.id]] || { nome: '', alvo: '' }
+
+      // adversos: vínculo primeiro; sem vínculo, o campo antigo
+      let listaAdv = advsDoProc[p.id] || []
+      if (listaAdv.length === 0 && p.adverso_id) {
+        listaAdv = [{ id: p.adverso_id, polo: String(p.adverso_polo || '') }]
+      }
+      const nomesAdv = []
+      let casaAdv = false
+      for (const a of listaAdv) {
+        const dado = adversos[a.id]
+        if (!dado) continue
+        nomesAdv.push(dado.nome + (a.polo ? ' (' + a.polo + ')' : ''))
+        if (termo.length >= 3 && dado.alvo.indexOf(termo) !== -1) casaAdv = true
+      }
 
       const casaCnj = soDigitos.length >= 3 && N(cnj).indexOf(soDigitos) !== -1
-      const casaNome =
-        termo.length >= 3 && (cli.alvo.indexOf(termo) !== -1 || adv.alvo.indexOf(termo) !== -1)
-      if (!casaCnj && !casaNome) continue
+      const casaCliente = termo.length >= 3 && cli.alvo.indexOf(termo) !== -1
+      if (!casaCnj && !casaCliente && !casaAdv) continue
 
       const item = {
         cnj: cnj,
+        tipo_acao: p.tipo_acao || '',
         cliente: cli.nome,
-        adverso: adv.nome,
+        adverso: nomesAdv.join(', '),
         vara: (p.vara || '') + (p.comarca ? ' · ' + p.comarca : ''),
         tribunal: p.tribunal || '',
         status: p.status || '',

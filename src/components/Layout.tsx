@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Outlet } from 'react-router-dom'
-import { LayoutDashboard, Search, FolderOpen, Clock, LogOut, Users } from 'lucide-react'
+import { LayoutDashboard, LogOut, Search, Users } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { nivelRotulo, sair } from '@/lib/painel'
 
@@ -32,6 +32,14 @@ function Item({
   )
 }
 
+/**
+ * Navegação lateral = SÓ o que é página independente: o painel geral e a busca.
+ *
+ * ⚠ DECISÃO DO ANDRÉ (13/12): "Visão do caso" e "Linha do tempo" SAÍRAM daqui.
+ * Elas são abas do MESMO caso — dentro da página do processo. No menu lateral a
+ * referência do caso se perdia ao trocar de uma para a outra. Regra: no menu
+ * lateral só entra o que não depende de um caso escolhido.
+ */
 export default function Layout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -65,16 +73,6 @@ export default function Layout() {
           </Item>
           <Item to="/buscar" icone={<Search size={17} />} ativo={pathname.startsWith('/buscar')}>
             Buscar processos
-          </Item>
-          <Item to="/caso" icone={<FolderOpen size={17} />} ativo={pathname.startsWith('/caso')}>
-            Visão do caso
-          </Item>
-          <Item
-            to="/caso?aba=linha"
-            icone={<Clock size={17} />}
-            ativo={pathname.startsWith('/caso') && pathname.includes('linha')}
-          >
-            Linha do tempo
           </Item>
         </nav>
 

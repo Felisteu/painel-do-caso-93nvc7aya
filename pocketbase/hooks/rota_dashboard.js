@@ -116,6 +116,33 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     return p ? clientePorProc[p.id] || '' : ''
   }
 
+  // quem é o executor: o evento traz o ID do Hub, a tela precisa do nome
+  const nomePorId = {}
+  if (hubToken && !erroFonte.hub) {
+    try {
+      const rad = $http.send({
+        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome',
+        method: 'GET',
+        headers: H,
+        timeout: 25,
+      })
+      if (rad.statusCode === 200 && rad.json) {
+        for (const a of rad.json.items || [])
+          nomePorId[a.id] = String(a.nome || a.nome_completo || '')
+      }
+      const rco = $http.send({
+        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome',
+        method: 'GET',
+        headers: H,
+        timeout: 25,
+      })
+      if (rco.statusCode === 200 && rco.json) {
+        for (const a of rco.json.items || [])
+          nomePorId[a.id] = String(a.nome || a.nome_completo || '')
+      }
+    } catch (_) {}
+  }
+
   // ---------------- eventos ----------------
   // lê 800 eventos recentes: cobre os prazos da janela + os fechamentos deles
   const evPrazos = []
@@ -191,6 +218,7 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
 
     const p = ev.payload || {}
     const venc = String(p.data_vencimento_fatal || '').slice(0, 10)
+    const execId = String(p.executor_hub_id || '')
     if (!venc) continue
     // só o que ainda vai vencer: hoje até +30 dias
     if (venc < iso(hoje) || venc > emDias(30)) continue
@@ -205,7 +233,9 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
       cnj_fmt: String(ev.numero_cnj || ''),
       parte: parte(ev.numero_cnj),
       quando: venc,
-      motivo: 'Prazo · ' + (st || 'em aberto'),
+      motivo: 'Prazo fatal · ' + (st || 'em aberto'),
+      executor: nomePorId[execId] || (execId ? 'executor' : 'sem executor'),
+      executor_id: execId,
       tipo: 'prazo',
       origem: id,
     })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Copy, ExternalLink, Phone, Lock, FileText, Plus, AlertTriangle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Copy, FileText, Lock, Phone, Plus } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +25,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import pb from '@/lib/pocketbase/client'
 import { chamar, dataBR, dataHoraBR } from '@/lib/painel'
 
+type Prazo = {
+  id: string
+  tipo: string
+  origem: string
+  fatal: string
+  executor: string
+  executor_id: string
+  status: string
+  protocolado_em: string
+  protocolo_numero: string
+  protocolado_por: string
+}
+
 type Caso = {
   nivel: string
   cnj: string
@@ -42,35 +55,23 @@ type Caso = {
     distribuicao: string
   } | null
   cliente: { id: string; nome: string; telefone: string; polo: string } | null
-  adverso: { id: string; nome: string } | null
-  prazos: {
-    id: string
-    descricao: string
-    status: string
-    vencimento: string
-    nosso_prazo: string
-    url: string
-  }[]
+  adverso: { id: string; nome: string; polo: string; telefone: string } | null
+  adversos: { id: string; nome: string; polo: string; telefone: string }[]
+  adverso_texto: string
+  prazos: Prazo[]
   audiencias: {
     id: string
     tipo: string
     modalidade: string
     data_hora: string
     status: string
-    link: string
-    endereco: string
-    ata: string
-    url: string
+    executor: string
   }[]
   publicacoes: {
     id: string
     tipo: string
     data: string
     status: string
-    exige_providencia: boolean
-    prazo_gerado: boolean
-    resumo: string
-    url: string
   }[]
   pecas: { id_pje: string; peca: string; ordem: number; estado: string }[]
   resumo: {
@@ -78,9 +79,6 @@ type Caso = {
     o_que_mudou: string
     proxima_providencia: string
     proxima_data: string
-    em_discussao: string
-    o_que_aconteceu: string
-    o_que_pendente: string
     estado: string
     atualizado_em: string
     atualizado_por: string
@@ -112,14 +110,25 @@ function Copiar({ texto, rotulo }: { texto: string; rotulo: string }) {
   )
 }
 
+function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[130px_1fr] gap-2 py-0.5 text-sm">
+      <span className="text-muted-foreground">{rotulo}</span>
+      <span className="min-w-0 break-words">{children}</span>
+    </div>
+  )
+}
+
 const dinheiro = (v: number) =>
   v ? v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'
+
+const ABERTO = (p: Prazo) => p.status !== 'Protocolado' && p.status !== 'Cancelado'
 
 export default function Caso() {
   const navigate = useNavigate()
   const params = new URLSearchParams(window.location.search)
   const cnj = (params.get('cnj') || '').replace(/\D/g, '')
-  const aba = params.get('aba') || 'caso'
+  const aba = params.get('aba') || 'visao'
 
   const [caso, setCaso] = useState<Caso | null>(null)
   const [erro, setErro] = useState('')
@@ -219,25 +228,28 @@ export default function Caso() {
     )
   }
 
-  const proximoPrazo = [...caso.prazos]
-    .filter(
-      (p) => p.status !== 'Concluído' && p.status !== 'Protocolado' && p.status !== 'Cancelado',
-    )
-    .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0]
   const hoje = new Date().toISOString().slice(0, 10)
-  const proximaAud = [...caso.audiencias]
+
+  // PRAZO: só o fatal. Um em aberto = o mais próximo; sem nenhum em aberto =
+  // o último protocolado, com a data de protocolo e quem protocolou.
+  const abertos = caso.prazos
+    .filter(ABERTO)
+    .slice()
+    .sort((a, b) => String(a.fatal).localeCompare(String(b.fatal)))
+  const proximoPrazo = abertos[0] || null
+  const ultimoProtocolado = caso.prazos
+    .filter((p) => p.status === 'Protocolado')
+    .slice()
+    .sort((a, b) => String(b.protocolado_em).localeCompare(String(a.protocolado_em)))[0]
+
+  const proximaAud = caso.audiencias
     .filter((a) => a.data_hora.slice(0, 10) >= hoje)
+    .slice()
     .sort((a, b) => a.data_hora.localeCompare(b.data_hora))[0]
 
   const errosDeFonte = Object.entries(caso.erro_fonte || {}).filter(([, v]) => !!v)
 
   const linhaDoTempo = [
-    ...caso.publicacoes.map((p) => ({
-      data: p.data,
-      tipo: 'Publicação',
-      titulo: p.tipo || 'Publicação',
-      detalhe: p.status,
-    })),
     ...caso.audiencias.map((a) => ({
       data: a.data_hora.slice(0, 10),
       tipo: 'Audiência',
@@ -245,10 +257,15 @@ export default function Caso() {
       detalhe: a.modalidade,
     })),
     ...caso.prazos.map((p) => ({
-      data: p.vencimento,
-      tipo: 'Prazo',
-      titulo: 'Prazo: ' + (p.descricao || ''),
-      detalhe: p.status,
+      data: p.protocolado_em ? p.protocolado_em.slice(0, 10) : p.fatal,
+      tipo: p.status === 'Protocolado' ? 'Protocolo' : 'Prazo fatal',
+      titulo:
+        (p.status === 'Protocolado' ? 'Protocolado em ' : 'Prazo fatal em ') +
+        dataBR(p.protocolado_em ? p.protocolado_em.slice(0, 10) : p.fatal),
+      detalhe:
+        (p.executor || 'sem executor') +
+        (p.status ? ' · ' + p.status : '') +
+        (p.protocolado_por && p.protocolado_por !== p.executor ? ' por ' + p.protocolado_por : ''),
     })),
     ...caso.anotacoes.map((a) => ({
       data: a.criado.slice(0, 10),
@@ -260,12 +277,13 @@ export default function Caso() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
+      {/* ---------- cabeçalho: cliente × adverso, CNJ e o tipo da ação ---------- */}
       <div className="mb-4">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 className="text-xl font-semibold tracking-tight">
             {caso.cliente?.nome || 'Cliente não vinculado'}
-            {caso.adverso?.nome && (
-              <span className="font-normal text-muted-foreground"> × {caso.adverso.nome}</span>
+            {caso.adverso_texto && (
+              <span className="font-normal text-muted-foreground"> × {caso.adverso_texto}</span>
             )}
           </h1>
           <Badge variant="outline">{caso.processo?.status || 'sem status'}</Badge>
@@ -277,6 +295,10 @@ export default function Caso() {
             <span className="font-mono">{caso.cnj_formatado}</span>
             <Copiar texto={caso.cnj_formatado} rotulo="CNJ" />
           </span>
+          {/* tipo da ação logo depois do CNJ */}
+          {caso.processo?.tipo_acao && (
+            <span className="font-medium text-foreground">{caso.processo.tipo_acao}</span>
+          )}
           <span>
             {caso.processo?.vara || 'vara não informada'}
             {caso.processo?.comarca ? ' · ' + caso.processo.comarca : ''}
@@ -305,60 +327,86 @@ export default function Caso() {
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Bloco vazio abaixo não significa &ldquo;nada existe&rdquo; — significa que aquela
-              parte não foi lida.
-            </p>
           </div>
         </div>
       )}
 
+      {/* ---------- os dois destaques ---------- */}
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Card>
           <CardContent className="py-3">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Próximo prazo
+              {proximoPrazo ? 'Prazo fatal em aberto' : 'Último prazo protocolado'}
             </p>
             {proximoPrazo ? (
-              <>
-                <p className="text-sm font-medium">{proximoPrazo.descricao || 'Prazo'}</p>
+              <div className="mt-1 space-y-0.5">
                 <p className="text-sm">
                   vence em{' '}
-                  <span className="font-semibold">{dataBR(proximoPrazo.vencimento) || '—'}</span>
-                  {proximoPrazo.nosso_prazo ? ' · nosso: ' + dataBR(proximoPrazo.nosso_prazo) : ''}
+                  <span className="text-base font-semibold">{dataBR(proximoPrazo.fatal)}</span>
                 </p>
-              </>
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Executor: </span>
+                  {proximoPrazo.executor || '—'}
+                </p>
+                {proximoPrazo.tipo && (
+                  <p className="text-xs text-muted-foreground">{proximoPrazo.tipo}</p>
+                )}
+              </div>
+            ) : ultimoProtocolado ? (
+              <div className="mt-1 space-y-0.5">
+                <p className="flex items-center gap-1 text-sm">
+                  <CheckCircle2 size={14} className="text-[hsl(var(--chart-2))]" />
+                  <span className="font-semibold">
+                    {dataBR(ultimoProtocolado.protocolado_em.slice(0, 10)) || '—'}
+                  </span>
+                  <span className="text-xs text-muted-foreground">· data do protocolo</span>
+                </p>
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Executor: </span>
+                  {ultimoProtocolado.protocolado_por || ultimoProtocolado.executor || '—'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  prazo fatal era {dataBR(ultimoProtocolado.fatal)}
+                </p>
+              </div>
             ) : (
-              <p className="text-sm text-muted-foreground">Nenhum prazo em aberto.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Nenhum prazo fatal registrado neste processo.
+              </p>
             )}
           </CardContent>
         </Card>
+
         <Card>
           <CardContent className="py-3">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               Próxima audiência
             </p>
             {proximaAud ? (
-              <>
+              <div className="mt-1 space-y-0.5">
                 <p className="text-sm font-medium">
                   {proximaAud.tipo || 'Audiência'}
                   {proximaAud.modalidade ? ' · ' + proximaAud.modalidade : ''}
                 </p>
-                <p className="text-sm font-semibold">{dataHoraBR(proximaAud.data_hora)}</p>
-                {proximaAud.endereco && (
-                  <p className="text-xs text-muted-foreground">{proximaAud.endereco}</p>
+                <p className="text-base font-semibold">{dataHoraBR(proximaAud.data_hora)}</p>
+                {proximaAud.executor && (
+                  <p className="text-sm">
+                    <span className="text-muted-foreground">Executor: </span>
+                    {proximaAud.executor}
+                  </p>
                 )}
-              </>
+              </div>
             ) : (
-              <p className="text-sm text-muted-foreground">Nenhuma audiência marcada.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Nenhuma audiência marcada.</p>
             )}
           </CardContent>
         </Card>
       </div>
 
+      {/* ---------- abas do MESMO caso, dentro da página ---------- */}
       <Tabs value={aba} onValueChange={(v) => navigate('/caso?cnj=' + cnj + '&aba=' + v)}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="caso">Visão do caso</TabsTrigger>
+          <TabsTrigger value="visao">Visão do caso</TabsTrigger>
           <TabsTrigger value="resumo">Resumo</TabsTrigger>
           <TabsTrigger value="linha">Linha do tempo</TabsTrigger>
           <TabsTrigger value="pecas">Peças</TabsTrigger>
@@ -369,53 +417,72 @@ export default function Caso() {
           )}
         </TabsList>
 
-        <TabsContent value="caso" className="mt-4 space-y-4">
+        <TabsContent value="visao" className="mt-4 space-y-4">
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">O caso</CardTitle>
+              <CardTitle className="text-base">Os dados do processo</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-              <p>
-                <span className="text-muted-foreground">Ação: </span>
-                {caso.processo?.tipo_acao || '—'}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Valor da causa: </span>
-                {dinheiro(caso.processo?.valor_causa || 0)}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Distribuição: </span>
+            <CardContent className="pt-0">
+              <Linha rotulo="CNJ">
+                <span className="font-mono">{caso.cnj_formatado}</span>
+              </Linha>
+              <Linha rotulo="Tipo da ação">{caso.processo?.tipo_acao || '—'}</Linha>
+              <Linha rotulo="Cliente">
+                {caso.cliente?.nome || 'não vinculado'}
+                {caso.cliente?.polo ? ' (' + caso.cliente.polo + ')' : ''}
+              </Linha>
+              <Linha rotulo="Adverso">
+                {caso.adversos.length === 0 ? (
+                  <span className="text-muted-foreground">não cadastrado no Hub</span>
+                ) : (
+                  caso.adversos.map((a) => a.nome + (a.polo ? ' (' + a.polo + ')' : '')).join(', ')
+                )}
+              </Linha>
+              <Linha rotulo="Vara / comarca">
+                {(caso.processo?.vara || '—') +
+                  (caso.processo?.comarca ? ' · ' + caso.processo.comarca : '')}
+              </Linha>
+              <Linha rotulo="Tribunal">{caso.processo?.tribunal || '—'}</Linha>
+              <Linha rotulo="Fase">{caso.processo?.fase || '—'}</Linha>
+              <Linha rotulo="Valor da causa">{dinheiro(caso.processo?.valor_causa || 0)}</Linha>
+              <Linha rotulo="Distribuição">
                 {dataBR(caso.processo?.distribuicao || '') || '—'}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Polo do cliente: </span>
-                {caso.cliente?.polo || '—'}
-              </p>
+              </Linha>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Prazos ({caso.prazos.length})</CardTitle>
+              <CardTitle className="text-base">Prazos fatais ({caso.prazos.length})</CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
               {caso.prazos.length === 0 ? (
                 <p className="py-4 text-sm text-muted-foreground">
-                  Nenhum prazo registrado para este CNJ.
+                  Nenhum prazo fatal registrado para este CNJ.
                 </p>
               ) : (
                 <ul className="divide-y text-sm">
                   {caso.prazos.map((p) => (
-                    <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{p.descricao || 'Prazo'}</p>
-                        <p className="text-xs text-muted-foreground">
-                          vence {dataBR(p.vencimento) || '—'} · {p.status}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        da Gestão de Prazos
+                    <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
+                      <span className="w-24 shrink-0 text-sm font-semibold tabular-nums">
+                        {dataBR(p.fatal) || '—'}
                       </span>
+                      <Badge
+                        variant={p.status === 'Protocolado' ? 'secondary' : 'outline'}
+                        className="text-[10px]"
+                      >
+                        {p.status || 'em aberto'}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {p.executor || 'sem executor'}
+                      </span>
+                      {p.status === 'Protocolado' && p.protocolado_em && (
+                        <span className="text-xs text-muted-foreground">
+                          · protocolado em {dataBR(p.protocolado_em.slice(0, 10))}
+                          {p.protocolado_por ? ' por ' + p.protocolado_por : ''}
+                        </span>
+                      )}
+                      {p.tipo && <span className="text-xs">{p.tipo}</span>}
                     </li>
                   ))}
                 </ul>
@@ -434,51 +501,13 @@ export default function Caso() {
                 <ul className="divide-y text-sm">
                   {caso.audiencias.map((a) => (
                     <li key={a.id} className="py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {a.tipo || 'Audiência'} · {dataHoraBR(a.data_hora)}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {a.modalidade || 'modalidade não informada'} · {a.status}
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          da Gestão de Audiências
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Publicações ({caso.publicacoes.length})</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              {caso.publicacoes.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">
-                  Não há publicação para este caso vinda pelo Hub. As publicações que ainda não
-                  geraram prazo só aparecem abrindo a Central de Publicações.
-                </p>
-              ) : (
-                <ul className="divide-y text-sm">
-                  {caso.publicacoes.map((p) => (
-                    <li key={p.id} className="py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {p.tipo || 'Publicação'} · {dataBR(p.data)}
-                          </p>
-                          <p className="text-xs text-muted-foreground">{p.status}</p>
-                        </div>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          Central de Publicações
-                        </span>
-                      </div>
+                      <p className="font-medium">
+                        {a.tipo || 'Audiência'} · {dataHoraBR(a.data_hora)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {a.modalidade || 'modalidade não informada'} · {a.status}
+                        {a.executor ? ' · ' + a.executor : ''}
+                      </p>
                     </li>
                   ))}
                 </ul>
@@ -609,8 +638,7 @@ export default function Caso() {
             <CardContent className="pt-0">
               {caso.pecas.length === 0 ? (
                 <p className="py-4 text-sm text-muted-foreground">
-                  As peças vivem no Acervo e ainda não estão ligadas a este Painel. Quando
-                  estiverem, aparecem aqui com o ID do PJe.
+                  As peças vivem no Acervo e ainda não estão ligadas a este Painel.
                 </p>
               ) : (
                 <ul className="divide-y text-sm">

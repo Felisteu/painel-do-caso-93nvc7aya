@@ -15,6 +15,7 @@ type Linha = {
   motivo: string
   tipo: string
   origem: string
+  executor?: string
 }
 
 type Dashboard = {
@@ -94,7 +95,10 @@ function Bloco({
                       {dataHoraBR(l.quando)}
                     </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">{l.motivo}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {l.motivo}
+                    {l.executor ? ' · ' + l.executor : ''}
+                  </span>
                   <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
                 </button>
               </li>

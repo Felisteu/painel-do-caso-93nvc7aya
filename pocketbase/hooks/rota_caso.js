@@ -2,16 +2,22 @@
 ///
 /// Painel do Caso (app 89339) — a página do processo.
 ///
-/// PADRÃO DOS OUTROS APPS: o front manda o token do Hub em `X-Hub-Token` e esta
-/// rota lê o Hub com ele. Nenhum segredo de serviço. A identidade é a do
-/// usuário; o que ele pode ver é o que o Hub permite a ele.
+/// Sem segredo próprio: usa o token do Hub do usuário (`X-Hub-Token`).
 ///
-/// Fontes no Hub:
-///   processos, processo_clientes, clientes, adversos → cadastro e telefone
-///   eventos prazo.criado / audiencia.criada / audiencia.remarcada → prazos e audiências
-/// Banco do Painel: resumo oficial, anotações, observações restritas.
+/// ⚠ ADVERSO — DEFEITO CORRIGIDO EM 13/12: eu lia `processos.adverso_id`, um
+/// campo antigo que só está preenchido em 43 dos 345 processos. O adverso de
+/// verdade vive na tabela de vínculo `processo_adversos` (336 dos 345 processos
+/// têm vínculo lá). O usuário do Hub já fazia certo — re-resolve por CNJ quando
+/// o `processo_id` é fantasma. Aqui: vínculo primeiro, campo antigo como
+/// segunda tentativa. Também nomeia o polo: "FULANO (Reclamado)".
 ///
-/// REGRA JSVM: tudo inline no callback.
+/// ⚠ PRAZOS: só o prazo FATAL. `data_nosso_prazo` (prazo interno) não entra em
+/// nenhuma conta nem aparece como "o prazo" — decisão do André 13/12.
+///
+/// O executor vem em `executor_hub_id` (ID do Hub) e é traduzido para nome aqui;
+/// sem essa tradução a tela mostraria um código de 15 letras.
+///
+/// REGRA JSVM: toda a lógica inline no callback.
 routerAdd('GET', '/backend/v1/painel/caso', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
   const nivel = e.auth.getString('nivel') || ''
@@ -32,7 +38,6 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     cnj.slice(14, 16) +
     '.' +
     cnj.slice(16, 20)
-  // o Hub guarda o CNJ formatado; o evento também. Consultamos as duas grafias.
   const filtroCnj = 'numero_processo = "' + fmt + '" || numero_processo = "' + cnj + '"'
   const filtroEv = 'numero_cnj = "' + fmt + '" || numero_cnj = "' + cnj + '"'
 
@@ -48,18 +53,18 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
 
   const erroFonte = {}
   if (!hubToken) {
-    erroFonte.hub = 'sem token do Hub nesta sessão — saia e entre de novo'
-    erroFonte.prazos = erroFonte.hub
-    erroFonte.audiencias = erroFonte.hub
-    erroFonte.publicacoes = erroFonte.hub
-    erroFonte.pecas = erroFonte.hub
+    const m = 'sem token do Hub nesta sessão — saia e entre de novo'
+    erroFonte.hub = m
+    erroFonte.prazos = m
+    erroFonte.audiencias = m
+    erroFonte.adverso = m
   }
   const H = { Authorization: 'Bearer ' + hubToken, 'Content-Type': 'application/json' }
+  const N = (v) => String(v || '').replace(/[^0-9]/g, '')
 
-  // ---------------- processo, cliente, adverso ----------------
+  // ---------------- processo, cliente ----------------
   let processo = null
   let cliente = null
-  let adverso = null
   if (hubToken) {
     try {
       const r = $http.send({
@@ -103,71 +108,151 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
             }
           }
         }
-        const rad = $http.send({
-          url:
-            HUB +
-            '/api/collections/processo_adversos/records?perPage=5&fields=adverso_id&filter=' +
-            encodeURIComponent('processo_id = "' + processo.id + '"'),
-          method: 'GET',
-          headers: H,
-          timeout: 20,
-        })
-        const la = rad.statusCode === 200 && rad.json ? (rad.json.items || [])[0] : null
-        if (la) {
-          const ra = $http.send({
-            url: HUB + '/api/collections/adversos/records/' + la.adverso_id,
-            method: 'GET',
-            headers: H,
-            timeout: 20,
-          })
-          if (ra.statusCode === 200 && ra.json) {
-            adverso = { id: ra.json.id, nome: ra.json.nome_completo || ra.json.nome || '' }
-          }
-        }
       }
     } catch (err) {
       erroFonte.hub = 'falha ao ler o Hub: ' + String(err)
     }
   }
 
-  // ---------------- prazos e audiências (eventos do Hub) ----------------
-  const prazos = []
-  const audiencias = []
-  if (hubToken && !erroFonte.hub) {
+  // ---------------- ADVERSO: vínculo primeiro, campo antigo depois ----------------
+  const adversos = []
+  if (hubToken && processo) {
     try {
-      const rp = $http.send({
+      let achouPeloVinculo = false
+      const rv = $http.send({
         url:
           HUB +
-          '/api/collections/eventos/records?perPage=100&sort=-created&fields=tipo,payload,origem_registro_id,created&filter=' +
+          '/api/collections/processo_adversos/records?perPage=20&fields=adverso_id,polo&filter=' +
+          encodeURIComponent('processo_id = "' + processo.id + '"'),
+        method: 'GET',
+        headers: H,
+        timeout: 20,
+      })
+      if (rv.statusCode === 200 && rv.json) {
+        for (const j of rv.json.items || []) {
+          if (!j.adverso_id) continue
+          achouPeloVinculo = true
+          const ra = $http.send({
+            url: HUB + '/api/collections/adversos/records/' + j.adverso_id,
+            method: 'GET',
+            headers: H,
+            timeout: 20,
+          })
+          if (ra.statusCode === 200 && ra.json) {
+            adversos.push({
+              id: ra.json.id,
+              nome: String(ra.json.nome || ra.json.nome_completo || ''),
+              polo: String(j.polo || ''),
+              telefone: String(ra.json.telefone || ''),
+            })
+          }
+        }
+      } else if (rv.statusCode === 401 || rv.statusCode === 403) {
+        erroFonte.adverso = 'sessão do Hub expirou'
+      }
+
+      // segunda tentativa: campo antigo do processo
+      if (!achouPeloVinculo && processo.adverso_id) {
+        const ra = $http.send({
+          url: HUB + '/api/collections/adversos/records/' + processo.adverso_id,
+          method: 'GET',
+          headers: H,
+          timeout: 20,
+        })
+        if (ra.statusCode === 200 && ra.json) {
+          adversos.push({
+            id: ra.json.id,
+            nome: String(ra.json.nome || ra.json.nome_completo || ''),
+            polo: String(processo.adverso_polo || ''),
+            telefone: String(ra.json.telefone || ''),
+          })
+        }
+      }
+    } catch (err) {
+      if (!erroFonte.adverso) erroFonte.adverso = 'falha ao ler o adverso: ' + String(err)
+    }
+  }
+
+  const adverso = adversos.length > 0 ? adversos[0] : null
+  const adversoTexto = adversos.map((a) => a.nome + (a.polo ? ' (' + a.polo + ')' : '')).join(', ')
+
+  // ---------------- nomes de executor ----------------
+  const nomePorId = {}
+  if (hubToken) {
+    try {
+      const ra = $http.send({
+        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome',
+        method: 'GET',
+        headers: H,
+        timeout: 20,
+      })
+      if (ra.statusCode === 200 && ra.json) {
+        for (const a of ra.json.items || []) {
+          nomePorId[a.id] = String(a.nome || a.nome_completo || '')
+        }
+      }
+      // os que não são advogado (ex.: correspondente) também têm nome no Hub
+      const ra2 = $http.send({
+        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome',
+        method: 'GET',
+        headers: H,
+        timeout: 20,
+      })
+      if (ra2.statusCode === 200 && ra2.json) {
+        for (const a of ra2.json.items || []) {
+          nomePorId[a.id] = String(a.nome || a.nome_completo || '')
+        }
+      }
+    } catch (_) {}
+  }
+
+  // ---------------- prazos e audiências (eventos do Hub) ----------------
+  const eventos = { criados: [], protocolados: [], cancelados: [], audiencias: [] }
+  if (hubToken && !erroFonte.hub) {
+    try {
+      const campos = 'fields=tipo,payload,origem_registro_id,created'
+      const r1 = $http.send({
+        url:
+          HUB +
+          '/api/collections/eventos/records?perPage=200&sort=-created&' +
+          campos +
+          '&filter=' +
           encodeURIComponent('tipo = "prazo.criado" && (' + filtroEv + ')'),
         method: 'GET',
         headers: H,
         timeout: 25,
       })
-      if (rp.statusCode === 200 && rp.json) {
-        const visto = {}
-        for (const ev of rp.json.items || []) {
-          const id = String(ev.origem_registro_id || ev.id)
-          if (visto[id]) continue
-          visto[id] = true
-          const p = ev.payload || {}
-          prazos.push({
-            id: id,
-            descricao: p.tipo ? String(p.tipo) : 'Prazo',
-            status: String(p.status || 'em aberto'),
-            vencimento: String(p.data_vencimento_fatal || '').slice(0, 10),
-            nosso_prazo: String(p.data_nosso_prazo || '').slice(0, 10),
-            url: '',
-          })
-        }
-      } else if (rp.statusCode === 401 || rp.statusCode === 403) {
+      if (r1.statusCode === 200 && r1.json) eventos.criados = r1.json.items || []
+      else if (r1.statusCode === 401 || r1.statusCode === 403)
         erroFonte.prazos = 'sessão do Hub expirou'
-      } else erroFonte.prazos = 'Hub respondeu ' + rp.statusCode
+      else erroFonte.prazos = 'Hub respondeu ' + r1.statusCode
 
-      const ra = $http.send({
+      const r1b = $http.send({
         url:
           HUB +
-          '/api/collections/eventos/records?perPage=100&sort=-created&fields=tipo,payload,origem_registro_id,created&filter=' +
+          '/api/collections/eventos/records?perPage=200&sort=-created&' +
+          campos +
+          '&filter=' +
+          encodeURIComponent(
+            '(tipo = "prazo.protocolado" || tipo = "prazo.cancelado") && (' + filtroEv + ')',
+          ),
+        method: 'GET',
+        headers: H,
+        timeout: 25,
+      })
+      if (r1b.statusCode === 200 && r1b.json) {
+        for (const ev of r1b.json.items || []) {
+          if (ev.tipo === 'prazo.cancelado') eventos.cancelados.push(ev)
+          else eventos.protocolados.push(ev)
+        }
+      }
+
+      const r2 = $http.send({
+        url:
+          HUB +
+          '/api/collections/eventos/records?perPage=200&sort=-created&' +
+          campos +
+          '&filter=' +
           encodeURIComponent(
             '(tipo = "audiencia.criada" || tipo = "audiencia.remarcada") && (' + filtroEv + ')',
           ),
@@ -175,43 +260,96 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
         headers: H,
         timeout: 25,
       })
-      if (ra.statusCode === 200 && ra.json) {
-        const visto = {}
-        for (const ev of ra.json.items || []) {
-          const id = String(ev.origem_registro_id || ev.id)
-          if (visto[id]) continue
-          visto[id] = true
-          const a = ev.payload || {}
-          audiencias.push({
-            id: id,
-            tipo: String(a.tipo || 'Audiência'),
-            modalidade: String(a.modalidade || ''),
-            data_hora: String(a.data_hora || '')
-              .slice(0, 16)
-              .replace('T', ' '),
-            status: String(a.status || ''),
-            link: '',
-            endereco: '',
-            ata: '',
-            url: '',
-          })
-        }
-      } else if (ra.statusCode === 401 || ra.statusCode === 403) {
+      if (r2.statusCode === 200 && r2.json) eventos.audiencias = r2.json.items || []
+      else if (r2.statusCode === 401 || r2.statusCode === 403)
         erroFonte.audiencias = 'sessão do Hub expirou'
-      } else erroFonte.audiencias = 'Hub respondeu ' + ra.statusCode
     } catch (err) {
-      erroFonte.prazos = 'falha ao ler eventos: ' + String(err)
-      erroFonte.audiencias = erroFonte.prazos
+      if (!erroFonte.prazos) erroFonte.prazos = 'falha ao ler eventos: ' + String(err)
     }
   }
 
-  // publicação e peças não vêm pelo token do Hub: isso é LIMITAÇÃO conhecida, não
-  // falha de leitura. Vai num campo separado para a tela não pintar alarme em todo
-  // caso — alarme que aparece sempre treina a pessoa a ignorar o alarme.
-  const limitacao = {}
-  limitacao.publicacoes =
-    'pelo token do Hub só se vê publicação que já gerou prazo. As demais ficam na Central de Publicações'
-  limitacao.pecas = 'as peças vivem no Acervo e ainda não estão ligadas a este Painel'
+  // protocolo por registro de prazo (o que foi protocolado, quando)
+  const protocolo = {}
+  for (const ev of eventos.protocolados) {
+    const id = String(ev.origem_registro_id || '')
+    if (!id || protocolo[id]) continue
+    const p = ev.payload || {}
+    protocolo[id] = {
+      em: String(p.protocolado_em || ev.created || '')
+        .slice(0, 16)
+        .replace('T', ' '),
+      numero: String(p.numero_protocolo || ''),
+      executor_id: String(p.executor_hub_id || ''),
+    }
+  }
+  const cancelado = {}
+  for (const ev of eventos.cancelados) {
+    const id = String(ev.origem_registro_id || '')
+    if (id) cancelado[id] = true
+  }
+
+  const prazos = []
+  const visto = {}
+  for (const ev of eventos.criados) {
+    const id = String(ev.origem_registro_id || ev.id)
+    if (visto[id]) continue
+    visto[id] = true
+    const p = ev.payload || {}
+    const fatal = String(p.data_vencimento_fatal || '').slice(0, 10)
+    const execId = String(p.executor_hub_id || '')
+    const prot = protocolo[id]
+    prazos.push({
+      id: id,
+      // ⚠ "tipo" do payload vem vazio em muitos prazos; o nome do tipo vive no
+      // app de prazos. Aqui vai vazio e a tela mostra "Prazo" — não inventar.
+      tipo: String(p.tipo || ''),
+      origem: String(p.origem || ''),
+      // PRAZO FATAL é a única data que conta
+      fatal: fatal,
+      executor_id: execId,
+      executor: nomePorId[execId] || (execId ? 'executor não identificado' : 'sem executor'),
+      status: cancelado[id]
+        ? 'Cancelado'
+        : prot
+          ? 'Protocolado'
+          : String(p.status || 'Não iniciado'),
+      protocolado_em: prot ? prot.em : '',
+      protocolo_numero: prot ? prot.numero : '',
+      protocolado_por: prot ? nomePorId[prot.executor_id] || '' : '',
+    })
+  }
+  // mais recente primeiro, pelo prazo fatal
+  prazos.sort((a, b) => String(b.fatal).localeCompare(String(a.fatal)))
+
+  const audiencias = []
+  const audVisto = {}
+  for (const ev of eventos.audiencias) {
+    const id = String(ev.origem_registro_id || ev.id)
+    if (audVisto[id]) continue
+    audVisto[id] = true
+    const a = ev.payload || {}
+    const execId = String(a.executor_hub_id || '')
+    audiencias.push({
+      id: id,
+      tipo: String(a.tipo || 'Audiência'),
+      modalidade: String(a.modalidade || ''),
+      data_hora: String(a.data_hora || '')
+        .slice(0, 16)
+        .replace('T', ' '),
+      status: String(a.status || ''),
+      link: '',
+      endereco: '',
+      ata: '',
+      executor: nomePorId[execId] || '',
+    })
+  }
+  audiencias.sort((a, b) => String(b.data_hora).localeCompare(String(a.data_hora)))
+
+  if (!erroFonte.publicacoes)
+    erroFonte.publicacoes =
+      'pelo token do Hub não se lê publicação que ainda não gerou prazo — isso é da Central de Publicações'
+  if (!erroFonte.pecas)
+    erroFonte.pecas = 'as peças vivem no Acervo e ainda não estão ligadas a este Painel'
 
   // ---------------- banco do Painel ----------------
   let resumo = null
@@ -258,7 +396,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     console.error('[painel/caso] anotacoes: ' + String(err))
   }
 
-  // Restritas SÓ para Admin, e a lista nem é montada para os outros níveis.
+  // restritas só para Admin, e a lista nem é montada para os outros
   const restritas = []
   if (nivel === 'Admin') {
     try {
@@ -286,7 +424,6 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     cnj: cnj,
     cnj_formatado: fmt,
     erro_fonte: erroFonte,
-    limitacao: limitacao,
     processo: processo
       ? {
           status: processo.status || '',
@@ -301,6 +438,8 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
       : null,
     cliente: cliente,
     adverso: adverso,
+    adversos: adversos,
+    adverso_texto: adversoTexto,
     prazos: prazos,
     audiencias: audiencias,
     publicacoes: [],
