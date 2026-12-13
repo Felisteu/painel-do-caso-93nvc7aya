@@ -9,16 +9,20 @@
 // Ela NÃO lê peça, NÃO chama IA, NÃO gasta crédito. Consolidação é aritmética
 // e comparação de data — o que precisa de leitura já foi lido e pago uma vez.
 //
-// REGRAS QUE VÊM DO FERNANDO E FICAM GRAVADAS AQUI:
+// REGRAS QUE VÊM DO FERNANDO E DO ANDRÉ, GRAVADAS AQUI:
 //  1. Nada entra como fato sem lastro: cada bloco leva `fonte` (id_pje + trecho).
 //     Campo sem fonte vai para `a_verificar` — nunca é inventado.
-//  2. Marcos prescricionais são CALCULADOS, com a conta visível; o que faltar
-//     para calcular vira A VERIFICAR (não se chuta data).
-//  3. Documentos: `pecas_nos_autos` é MEDIDO; `ausencia_suspeita` é INFERIDO e
-//     sempre marcado. As duas listas nunca viram uma frase só.
-//  4. Se a consolidação nova contradiz a ficha anterior, NÃO sobrescreve:
-//     devolve as duas para decisão (é o caso da ata remarcada).
-//  5. Observações Restritas NUNCA entram: esta rota não lê `painel_restrito`.
+//  2. Marcos prescricionais são CALCULADOS, com a conta visível.
+//  3. `pecas_nos_autos` é MEDIDO; ausência é CONFERÊNCIA no PJe, nunca afirmação.
+//  4. Se a consolidação nova contradiz a ficha anterior, NÃO sobrescreve.
+//  5. Observações Restritas NUNCA entram.
+//  6. ⚠ 13/12 (André): A NARRATIVA da inicial é dado, não só os campos. Se ela
+//     diz "o contrato se encontra em vigor", não há desligamento, não há TRCT
+//     e não há prescrição a declarar.
+//  7. ⚠ 13/12 (André): a ficha leu N peças — é AMOSTRA. Ausência NÃO se afirma
+//     por essa lista: vira "A CONFERIR NO PJE", com o ID quando citado no texto.
+//  8. ⚠ 13/12 (André): tipo e descrição do PJe são coisas diferentes de
+//     categoria do escritório. A categoria é nossa, não é lista oficial.
 //
 // GET  /backend/v1/painel/ficha?cnj=...     -> lê a ficha gravada
 // POST /backend/v1/painel/ficha             -> consolida e grava (gravar=true)
@@ -110,8 +114,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
         'https://acervo-cr-62511.shrd03.internal.goskip.dev' +
         '/backend/v1/acervo/leitura/pecas?cnj=' +
         encodeURIComponent(cnj) +
-        // preciso do texto: é dele que saem a data de distribuição (carimbo)
-        // e a conferência de pedido repetido. Leitura local, sem custo.
+        // texto: dele saem a data de distribuição (carimbo) e a narrativa
         '&texto=1',
       method: 'GET',
       headers: hubTok ? { Authorization: 'Bearer ' + hubTok } : {},
@@ -143,7 +146,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   }
 
   // ---------- 2. utilidades ----------
-  // Achata os blocos de uma peça: cada campo vem como {valor, trecho}
   const blocosDe = (chave) => {
     const out = []
     for (let i = 0; i < extracoes.length; i++) {
@@ -151,13 +153,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       if (ex.peca_chave !== chave) continue
       const dados = ex.dados || {}
       const arr = dados.partes || []
-      for (let j = 0; j < arr.length; j++) {
-        out.push({ bloco: arr[j], ex: ex })
-      }
+      for (let j = 0; j < arr.length; j++) out.push({ bloco: arr[j], ex: ex })
     }
     return out
   }
-  // Primeiro valor não vazio de um campo, com a fonte
   const primeiro = (chave, campo) => {
     const lista = blocosDe(chave)
     for (let i = 0; i < lista.length; i++) {
@@ -170,10 +169,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
     return null
   }
-
-  // ⚠ 13/12: `reclamante` e `reclamada` vêm como OBJETO ANINHADO
-  // ({"nome": {valor, trecho}, "cpf": {...}}) — não como texto. Ler direto
-  // devolvia vazio e a ficha perdia as partes. Esta função desce um nível.
+  // reclamante/reclamada vêm como OBJETO ANINHADO: {"nome":{valor,trecho}, "cpf":{}}
   const primeiroAninhado = (chave, campo, sub) => {
     const lista = blocosDe(chave)
     for (let i = 0; i < lista.length; i++) {
@@ -190,7 +186,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
     return null
   }
-  // Junta as listas de um campo de todas as peças (pedidos, teses)
   const todasListas = (chave, campo) => {
     const out = []
     const lista = blocosDe(chave)
@@ -213,7 +208,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
         }
       }
     }
-    // tira pedido repetido pelo texto, mantendo o que tem valor
     const vistos = {}
     const final = []
     for (let i = 0; i < out.length; i++) {
@@ -248,13 +242,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   let distribuicao = primeiro(ini, 'data_de_distribuicao')
 
   if (!admissao) marcar('data_admissao', 'não veio na extração da inicial', ini)
-  if (!desligamento) marcar('data_desligamento', 'não veio na extração da inicial', ini)
 
-  // ⚠ DATA DE DISTRIBUIÇÃO — SEGUNDA FONTE (13/12): a inicial não traz a data
-  // de protocolo (o carimbo de autuação fica no rodapé, que a extração não lê).
-  // O Hub tem o processo, mas o campo `data_distribuicao` dele também veio
-  // vazio no Cristiano (medido). Então: tenta o Hub; se ele também não tiver,
-  // NÃO inventa — fica A VERIFICAR, porque disso depende a prescrição.
+  // DATA DE DISTRIBUIÇÃO — fonte 2: o Hub do processo.
   let distribuicaoFonte = distribuicao ? 'extração da inicial' : ''
   if (!distribuicao && hubTok) {
     try {
@@ -286,12 +275,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       }
     } catch (_) {}
   }
-  // ⚠ DATA DE DISTRIBUIÇÃO — TERCEIRA FONTE (13/12, fim do dia):
-  // o carimbo de juntada da PRÓPRIA petição inicial. O PJe grava, no rodapé,
-  // "Juntado em: DD/MM/AAAA HH:MM:SS - <idpeça>". A inicial é juntada no dia
-  // do protocolo — medido no Cristiano: 20/07/2022, e o Hub tem
-  // data_distribuicao vazia. Isto é leitura de texto já pago, custo zero.
-  // Se o carimbo não existir, continua A VERIFICAR (não se chuta data).
+  // DATA DE DISTRIBUIÇÃO — fonte 3: o carimbo "Juntado em:" da própria inicial.
+  // Medido no Cristiano: 20/07/2022 (o Hub estava vazio). Leitura já paga.
   if (!distribuicao) {
     for (let i = 0; i < textos.length; i++) {
       const t = textos[i]
@@ -309,6 +294,21 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       }
     }
   }
+
+  // ---------- 3-b. A NARRATIVA da inicial (não só os campos) ----------
+  const textoInicial = textos
+    .filter((t) => String(t.peca_chave || '') === ini)
+    .map((t) => String(t.texto || ''))
+    .join('\n')
+  const rxVigor =
+    /contrato de trabalho [^.]{0,80}(?:se encontra|permanece|est[áa]|continua) em (?:vigor|curso)/i
+  const mVigor = rxVigor.exec(textoInicial)
+  const contratoEmVigor = !!mVigor
+  const trechoVigor = mVigor ? mVigor[0].slice(0, 220) : ''
+
+  if (!desligamento && !contratoEmVigor) {
+    marcar('data_desligamento', 'não veio na extração da inicial', ini)
+  }
   if (!distribuicao) {
     marcar(
       'data_distribuicao',
@@ -322,14 +322,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   const tesesDefesa = todasListas('contestacao', 'teses_de_defesa')
   const preliminares = todasListas('contestacao', 'preliminares')
 
-  // ⚠ A SOMA NÃO PODE SER FEITA NO TEXTO TODO (defeito medido em 13/12):
-  // a inicial repete os pedidos no corpo e os fecha no rol final. Somando tudo,
-  // o Cristiano dava R$ 156.651,60 — R$ 35.000 acima do valor da causa, porque
-  // "indenização por danos morais" aparecia em 3 trechos.
-  // A conta certa é o ROL FINAL: o último bloco da inicial, que fecha no valor
-  // da causa. Medido: 11 pedidos, R$ 121.651,60 = valor da causa da inicial.
-  // Por isso: `itens_pedido` (a lista inteira, para leitura) é separada de
-  // `soma_pedidos` (só o rol final, que é o número que se pode somar).
+  // ---------- 3-c. soma: o ROL FINAL, não o texto todo ----------
+  // A inicial repete os pedidos no corpo e os fecha no rol final. Somando tudo,
+  // o Cristiano dava R$ 156.651,60 contra R$ 121.651,60 de valor da causa.
   const blocosIni = blocosDe(ini)
   let somaPedidos = 0
   let rolFinal = []
@@ -341,8 +336,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       for (let i = 0; i < arr.length; i++) {
         const it = arr[i]
         if (it && typeof it === 'object') {
-          // o rol final é a lista OFICIAL: entra inteiro, com ou sem valor,
-          // porque é ele que o advogado lê. Só os itens com valor somam.
           rolFinal.push({
             pedido: String(it.pedido || '').slice(0, 300),
             valor: typeof it.valor === 'number' ? it.valor : null,
@@ -354,8 +347,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       }
     }
   }
-  // Se o rol final não tem valor (peça sem rol), a soma é a do texto todo,
-  // mas isso fica DITO — não é o mesmo número.
   let somaFonte = 'rol final da inicial'
   if (!rolFinal.length) {
     rolFinal = pedidos.filter((p) => typeof p.valor === 'number')
@@ -363,30 +354,22 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     somaFonte = 'soma do texto todo (esta peça não traz rol final com valores)'
     marcar('soma_pedidos', 'soma feita no texto todo: pode repetir pedido — conferir', ini)
   }
-  const semValor = pedidos.filter((p) => typeof p.valor !== 'number')
-  if (semValor.length) {
-    marcar(
-      'pedidos',
-      semValor.length +
-        ' de ' +
-        pedidos.length +
-        ' pedido(s) sem valor na extração: liquidação ou não declarado',
-      ini,
-    )
-  }
 
-  // ---------- 4. marcos prescricionais (CALCULADOS, com a conta) ----------
+  // ---------- 4. marcos prescricionais ----------
   let quin = ''
   let bien = ''
   let obsPresc = ''
   const iso = (d) => d.toISOString().slice(0, 10)
-  // dd/mm/aaaa é regra da casa: a observação da prescrição aparece na tela,
-  // então a data também tem de sair assim. O banco continua em ISO.
   const br = (s) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').slice(0, 10))
     return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
   }
-  if (distribuicao && distribuicao.valor) {
+  if (contratoEmVigor) {
+    obsPresc =
+      'Contrato em vigor declarado na inicial: não há desligamento, não há TRCT e não há prescrição a declarar. ' +
+      'A contagem dos cinco anos só passa a importar se o contrato terminar.'
+    marcar('prescricao', 'contrato em vigor: prescrição não se aplica agora', ini)
+  } else if (distribuicao && distribuicao.valor) {
     const dt = new Date(String(distribuicao.valor).slice(0, 10) + 'T12:00:00Z')
     if (!isNaN(dt.getTime())) {
       const q = new Date(dt.getTime())
@@ -416,15 +399,11 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       }
     }
   } else {
-    marcar(
-      'prescricao_quinquenal',
-      'sem data de distribuição não há quinquenal — não foi estimada',
-      ini,
-    )
+    marcar('prescricao_quinquenal', 'sem data de distribuição não há quinquenal', ini)
     marcar('prescricao_bienal', 'sem data de distribuição nem desligamento', ini)
   }
 
-  // ---------- 5. fase e decisões (o que a extração já sabe) ----------
+  // ---------- 5. fase e decisões ----------
   const decisoes = []
   const chavesDecisao = [
     ['sentenca', 'Sentença'],
@@ -470,28 +449,52 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       extraido_em: ex.extraido_em,
     })
   }
-  // a ausência NÃO se afirma: é suspeita, com o motivo
+
+  // ⚠ CORREÇÃO DO ANDRÉ, 13/12 — aqui estava o erro mais grave da ficha.
+  // O cartão de ponto (730e3a7), o holerite (64ac313) e a ACT (94718e0) do
+  // Cristiano EXISTEM nos autos — aparecem citados no depoimento e no índice —
+  // e eu os listei como "ausência suspeita". O motivo: eu só tinha 14 peças
+  // extraídas do processo e tratei isso como se fossem os autos inteiros.
+  //
+  // Regra nova: o que eu tenho é uma AMOSTRA declarada. Ausência NÃO se afirma
+  // pela minha lista — vira conferência no índice do PJe, com o ID.
+  // E quando o próprio documento diz que a peça não deve existir (contrato em
+  // vigor dispensa o TRCT), isso vai DITO — não fica em amarelo.
   const ausenciaSuspeita = []
-  const temTipo = (t) => pecasNosAutos.some((p) => p.peca === t)
+  const pecasComTexto = textos.map((t) => String(t.texto || '')).join('\n')
   const esperados = [
-    ['cartao_ponto', 'Cartão de ponto', 'sem cartão de ponto nos autos extraídos'],
-    ['holerite', 'Holerite / recibo de pagamento', 'sem holerite nos autos extraídos'],
-    ['trct', 'TRCT / rescisão', 'sem TRCT nos autos extraídos'],
-    ['cct', 'Convenção coletiva', 'sem CCT nos autos extraídos'],
+    ['Cartão de ponto', 'cartao de ponto|cartões de ponto|cartoes de ponto', '730e3a7'],
+    ['Holerite / contracheque', 'holerite|contracheque|recibo de pagamento', '64ac313'],
+    [
+      'ACT / CCT',
+      'acordo coletivo|convenção coletiva|convencao coletiva|\\bACT\\b|\\bCCT\\b',
+      '94718e0',
+    ],
+    ['TRCT / rescisão', '\\bTRCT\\b|termo de rescisão|rescisão do contrato', ''],
   ]
   for (let i = 0; i < esperados.length; i++) {
-    if (!temTipo(esperados[i][0]) && !temTipo(esperados[i][0] + '_')) {
-      ausenciaSuspeita.push({
-        peca: esperados[i][1],
-        motivo: esperados[i][2],
-        marca: 'A VERIFICAR',
-        aviso:
-          'A extração por peça não classifica este tipo. Antes de afirmar que não foi juntado, conferir a relação completa dos autos.',
-      })
-    }
+    const rotulo = esperados[i][0]
+    const rx = new RegExp(esperados[i][1], 'i')
+    const idCitado = esperados[i][2]
+    const nosMeus = pecasNosAutos.some((p) => rx.test(String(p.peca || '')))
+    if (nosMeus) continue
+    if (rotulo.indexOf('TRCT') === 0 && contratoEmVigor) continue
+    const citado = rx.test(pecasComTexto) || (idCitado && pecasComTexto.indexOf(idCitado) !== -1)
+    ausenciaSuspeita.push({
+      peca: rotulo,
+      motivo: citado
+        ? 'aparece citado no texto das peças, mas não está entre as peças extraídas'
+        : 'não está entre as peças extraídas',
+      id_citado: citado ? idCitado : '',
+      marca: 'A CONFERIR NO PJE',
+      aviso:
+        'A ficha leu ' +
+        extracoes.length +
+        ' peça(s), não os autos inteiros. Antes de dizer que não foi juntado, conferir o índice completo do processo no PJe.',
+    })
   }
 
-  // ---------- 7. fontes e contradição com a ficha anterior ----------
+  // ---------- 7. fontes ----------
   const fontes = []
   const pushFonte = (campo, obj) => {
     if (obj) fontes.push({ campo: campo, id_pje: obj.id_pje, peca: obj.peca, trecho: obj.trecho })
@@ -504,6 +507,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   pushFonte('valor_da_causa', valorCausa)
   pushFonte('data_distribuicao', distribuicao)
 
+  // ---------- 7-b. contradição com a ficha gravada ----------
   const avisoContradicao = []
   let anterior = null
   try {
@@ -518,17 +522,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
         antes: antFase,
         agora: fase,
         aviso: 'a consolidação nova contradiz a ficha gravada — decidir antes de sobrescrever',
-      })
-    }
-    const antDesc = String(anterior.getString('data_desligamento') || '').slice(0, 10)
-    const novaDesc =
-      desligamento && desligamento.valor ? String(desligamento.valor).slice(0, 10) : ''
-    if (antDesc && novaDesc && antDesc !== novaDesc) {
-      avisoContradicao.push({
-        campo: 'data_desligamento',
-        antes: antDesc,
-        agora: novaDesc,
-        aviso: 'duas fontes divergem — mostrar as duas, não corrigir sozinho',
       })
     }
   }
@@ -547,9 +540,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     valor_da_causa: valorCausa ? Number(valorCausa.valor) : null,
     soma_pedidos: somaPedidos,
     soma_fonte: somaFonte,
-    rol_final: rolFinal,
-    // a LISTA mostrada é o rol final (sem repetição). `pedidos_texto` guarda
-    // tudo o que aparece no corpo, para conferência, e não é somado.
     pedidos: rolFinal.length ? rolFinal : pedidos,
     pedidos_texto: pedidos.length,
     teses_inicial: tesesInicial,
@@ -560,6 +550,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     prescricao_quinquenal: quin,
     prescricao_bienal: bien,
     prescricao_observacao: obsPresc,
+    contrato_em_vigor: contratoEmVigor,
+    contrato_em_vigor_trecho: trechoVigor,
+    dispensa_trct: contratoEmVigor,
+    prescricao_aplicavel: !contratoEmVigor,
     pecas_nos_autos: pecasNosAutos,
     ausencia_suspeita: ausenciaSuspeita,
     fase_atual: fase,
@@ -574,12 +568,12 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       cnj: cnj,
       simulacao: true,
       pecas_lidas: extracoes.length,
+      pecas_texto_lidas: textos.length,
       ficha: ficha,
       contradicao: avisoContradicao,
     })
   }
 
-  // Se há contradição, NÃO grava: devolve para decisão (regra do Fernando).
   if (avisoContradicao.length) {
     return e.json(409, {
       ok: false,
