@@ -337,7 +337,8 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
         status: it.status || 'Não iniciado',
         protocolado_em: it.protocolado_em || '',
         protocolo_numero: it.numero_protocolo || '',
-        protocolado_por: '',
+        // QUEM protocolou só o evento sabe (o registro guarda data e número).
+        protocolado_por: protocolo[it.id] ? nomePorId[protocolo[it.id].executor_id] || '' : '',
         titulo: it.titulo || '',
         descricao: it.descricao || '',
       })

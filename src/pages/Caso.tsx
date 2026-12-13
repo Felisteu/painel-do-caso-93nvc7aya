@@ -36,6 +36,8 @@ type Prazo = {
   protocolado_em: string
   protocolo_numero: string
   protocolado_por: string
+  titulo?: string
+  descricao?: string
 }
 
 type Caso = {
@@ -463,26 +465,39 @@ export default function Caso() {
               ) : (
                 <ul className="divide-y text-sm">
                   {caso.prazos.map((p) => (
-                    <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
-                      <span className="w-24 shrink-0 text-sm font-semibold tabular-nums">
-                        {dataBR(p.fatal) || '—'}
-                      </span>
-                      <Badge
-                        variant={p.status === 'Protocolado' ? 'secondary' : 'outline'}
-                        className="text-[10px]"
-                      >
-                        {p.status || 'em aberto'}
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {p.executor || 'sem executor'}
-                      </span>
-                      {p.status === 'Protocolado' && p.protocolado_em && (
-                        <span className="text-xs text-muted-foreground">
-                          · protocolado em {dataBR(p.protocolado_em.slice(0, 10))}
-                          {p.protocolado_por ? ' por ' + p.protocolado_por : ''}
+                    <li key={p.id} className="py-2">
+                      {/* mesmo conteúdo do evento no Google: título, dia fatal,
+                          executor — e o status do protocolo quando houver. */}
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="text-sm font-semibold tabular-nums">
+                          {dataBR(p.fatal) || '—'}
                         </span>
+                        <Badge
+                          variant={p.status === 'Protocolado' ? 'secondary' : 'outline'}
+                          className="text-[10px]"
+                        >
+                          {p.status || 'em aberto'}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-sm leading-snug">{p.titulo || p.tipo || 'Prazo'}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {p.executor || 'sem executor'}
+                        {p.status === 'Protocolado' && p.protocolado_em
+                          ? ' · protocolado em ' +
+                            dataBR(p.protocolado_em.slice(0, 10)) +
+                            (p.protocolado_por ? ' por ' + p.protocolado_por : '')
+                          : ''}
+                      </p>
+                      {p.descricao && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[11px] text-primary hover:underline">
+                            ver a descrição do evento
+                          </summary>
+                          <pre className="mt-1 whitespace-pre-wrap rounded bg-muted/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
+                            {p.descricao}
+                          </pre>
+                        </details>
                       )}
-                      {p.tipo && <span className="text-xs">{p.tipo}</span>}
                     </li>
                   ))}
                 </ul>
