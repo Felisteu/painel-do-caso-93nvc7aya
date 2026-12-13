@@ -75,6 +75,9 @@ routerAdd('GET', '/backend/v1/painel/ficha', (e) => {
         prescricao_observacao: campoTxt('prescricao_observacao'),
         pecas_nos_autos: campoJson('pecas_nos_autos'),
         ausencia_suspeita: campoJson('ausencia_suspeita'),
+        contrato_em_vigor: r.getBool('contrato_em_vigor'),
+        contrato_em_vigor_trecho: campoTxt('contrato_em_vigor_trecho'),
+        prescricao_aplicavel: !r.getBool('contrato_em_vigor'),
         fase_atual: campoTxt('fase_atual'),
         decisoes: campoJson('decisoes'),
         resultado_atual: campoTxt('resultado_atual'),
@@ -615,6 +618,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     rec.set('prescricao_observacao', String(ficha.prescricao_observacao).slice(0, 2000))
     rec.set('pecas_nos_autos', ficha.pecas_nos_autos)
     rec.set('ausencia_suspeita', ficha.ausencia_suspeita)
+    // ⚠ gravar o que a NARRATIVA disse: calculado e não gravado desaparece
+    // no primeiro recarregamento (foi o que fez a tela mostrar A VERIFICAR)
+    rec.set('contrato_em_vigor', contratoEmVigor)
+    rec.set('contrato_em_vigor_trecho', String(trechoVigor).slice(0, 500))
     rec.set('fase_atual', String(ficha.fase_atual).slice(0, 200))
     rec.set('decisoes', ficha.decisoes)
     rec.set('fontes', ficha.fontes)
