@@ -205,12 +205,13 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     }
   }
 
-  // publicação e peças não vêm pelo token do Hub: declarado, não escondido.
-  if (!erroFonte.publicacoes)
-    erroFonte.publicacoes =
-      'pelo token do Hub não se lê publicação que ainda não gerou prazo — isso é da Central de Publicações'
-  if (!erroFonte.pecas)
-    erroFonte.pecas = 'as peças vivem no Acervo e exigem credencial própria; ainda não ligadas'
+  // publicação e peças não vêm pelo token do Hub: isso é LIMITAÇÃO conhecida, não
+  // falha de leitura. Vai num campo separado para a tela não pintar alarme em todo
+  // caso — alarme que aparece sempre treina a pessoa a ignorar o alarme.
+  const limitacao = {}
+  limitacao.publicacoes =
+    'pelo token do Hub só se vê publicação que já gerou prazo. As demais ficam na Central de Publicações'
+  limitacao.pecas = 'as peças vivem no Acervo e ainda não estão ligadas a este Painel'
 
   // ---------------- banco do Painel ----------------
   let resumo = null
@@ -285,6 +286,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
     cnj: cnj,
     cnj_formatado: fmt,
     erro_fonte: erroFonte,
+    limitacao: limitacao,
     processo: processo
       ? {
           status: processo.status || '',

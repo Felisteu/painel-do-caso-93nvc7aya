@@ -30,6 +30,7 @@ type Caso = {
   cnj: string
   cnj_formatado: string
   erro_fonte?: Record<string, string>
+  limitacao?: Record<string, string>
   processo: {
     status: string
     fase: string
