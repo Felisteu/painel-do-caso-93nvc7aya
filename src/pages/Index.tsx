@@ -118,12 +118,10 @@ function Bloco({
                     )}
                   </div>
                   <span className="text-sm font-medium leading-snug">{l.motivo}</span>
-                  {l.parte && l.parte !== l.motivo && (
-                    <span className="text-[11px] text-muted-foreground">{l.parte}</span>
-                  )}
-                  {l.cnj && (
-                    <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
-                  )}
+                  {/* Sem repetir: o título do Google já traz o cliente, então a
+                      parte não vai numa segunda linha; e o CNJ não vai aqui —
+                      ele aparece na página do caso, que é onde se precisa dele
+                      (repetir CNJ em 43 linhas só polui). */}
                 </button>
                 {l.descricao && (
                   <details className="mt-1">
