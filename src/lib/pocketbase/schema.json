@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T22:01:28.970Z",
+  "generatedAt": "2026-12-13T18:26:48.015Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,30 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "nivel",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Admin", "Advogado", "Assistente"]
+          "selectValues": [
+            "Admin",
+            "Advogado",
+            "Assistente"
+          ]
         }
       ],
       "indexes": [
@@ -145,17 +154,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"
+      ]
     },
     {
       "name": "painel_anotacoes",
@@ -179,7 +195,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["Fato informado", "Preferência do cliente", "Decisão confirmada"]
+          "selectValues": [
+            "Fato informado",
+            "Preferência do cliente",
+            "Decisão confirmada"
+          ]
         },
         {
           "name": "texto",
@@ -204,14 +224,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -259,17 +284,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"]
+      "indexes": [
+        "CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"
+      ]
     },
     {
       "name": "painel_linha_tempo",
@@ -299,7 +331,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["Publicação", "Audiência", "Prazo", "Peça", "Anotação", "Outro"]
+          "selectValues": [
+            "Publicação",
+            "Audiência",
+            "Prazo",
+            "Peça",
+            "Anotação",
+            "Outro"
+          ]
         },
         {
           "name": "titulo",
@@ -348,20 +387,311 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_painel_linha_chave ON painel_linha_tempo (chave_unica)",
         "CREATE INDEX idx_painel_linha_cnj ON painel_linha_tempo (cnj)",
         "CREATE INDEX idx_painel_linha_data ON painel_linha_tempo (data)"
+      ]
+    },
+    {
+      "name": "painel_ficha",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "update": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "delete": "@request.auth.nivel = \"Admin\""
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "reclamante",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reclamante_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reclamada",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reclamada_cnpj",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "funcao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_admissao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_desligamento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_desligamento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pedidos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_da_causa",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "soma_pedidos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "teses_inicial",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "teses_defesa",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lacunas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_distribuicao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prescricao_quinquenal",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prescricao_bienal",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prescricao_observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pecas_nos_autos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ausencia_suspeita",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fase_atual",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "decisoes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "resultado_atual",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fontes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "a_verificar",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_painel_ficha_cnj` ON `painel_ficha` (cnj)"
+      ]
+    },
+    {
+      "name": "painel_publicacao",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "update": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "delete": "@request.auth.nivel = \"Admin\""
+      },
+      "fields": [
+        {
+          "name": "cnj",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "campo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "liberado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "liberado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_painel_pub_cnj` ON `painel_publicacao` (cnj)"
       ]
     }
   ]
