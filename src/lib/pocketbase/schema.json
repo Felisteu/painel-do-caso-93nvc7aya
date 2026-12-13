@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T21:14:11.173Z",
+  "generatedAt": "2026-12-13T21:15:01.237Z",
   "collections": [
     {
       "name": "users",
@@ -623,6 +623,18 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "contrato_em_vigor",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contrato_em_vigor_trecho",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
