@@ -166,6 +166,26 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
     return null
   }
+
+  // ⚠ 13/12: `reclamante` e `reclamada` vêm como OBJETO ANINHADO
+  // ({"nome": {valor, trecho}, "cpf": {...}}) — não como texto. Ler direto
+  // devolvia vazio e a ficha perdia as partes. Esta função desce um nível.
+  const primeiroAninhado = (chave, campo, sub) => {
+    const lista = blocosDe(chave)
+    for (let i = 0; i < lista.length; i++) {
+      const outer = lista[i].bloco[campo]
+      if (!outer || typeof outer !== 'object' || Array.isArray(outer)) continue
+      const inner = outer[sub]
+      if (!inner) continue
+      const valor = inner && typeof inner === 'object' ? inner.valor : inner
+      const trecho =
+        (inner && typeof inner === 'object' ? inner.trecho : null) ||
+        (outer.trecho ? outer.trecho : '')
+      if (valor === null || valor === undefined || valor === '') continue
+      return { valor: valor, trecho: trecho || '', id_pje: lista[i].ex.id_pje, peca: chave }
+    }
+    return null
+  }
   // Junta as listas de um campo de todas as peças (pedidos, teses)
   const todasListas = (chave, campo) => {
     const out = []
@@ -211,8 +231,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
 
   // ---------- 3. blocos da ficha ----------
   const ini = 'peticao_inicial'
-  const reclamante = primeiro(ini, 'reclamante')
-  const reclamada = primeiro(ini, 'reclamada')
+  const reclamante = primeiroAninhado(ini, 'reclamante', 'nome')
+  const reclamanteCpf = primeiroAninhado(ini, 'reclamante', 'cpf')
+  const reclamada = primeiroAninhado(ini, 'reclamada', 'nome')
+  const reclamadaCnpj = primeiroAninhado(ini, 'reclamada', 'cnpj')
   const funcao = primeiro(ini, 'funcao')
   const admissao = primeiro(ini, 'data_admissao')
   const desligamento = primeiro(ini, 'data_desligamento')
@@ -399,7 +421,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   // ---------- 8. resposta ----------
   const ficha = {
     reclamante: reclamante ? String(reclamante.valor) : '',
+    reclamante_cpf: reclamanteCpf ? String(reclamanteCpf.valor) : '',
     reclamada: reclamada ? String(reclamada.valor) : '',
+    reclamada_cnpj: reclamadaCnpj ? String(reclamadaCnpj.valor) : '',
     funcao: funcao ? String(funcao.valor) : '',
     data_admissao: admissao ? String(admissao.valor).slice(0, 10) : '',
     data_desligamento: desligamento ? String(desligamento.valor).slice(0, 10) : '',
@@ -453,7 +477,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     if (!rec) rec = new Record(col)
     rec.set('cnj', cnj)
     rec.set('reclamante', String(ficha.reclamante).slice(0, 300))
+    rec.set('reclamante_cpf', String(ficha.reclamante_cpf).slice(0, 20))
     rec.set('reclamada', String(ficha.reclamada).slice(0, 300))
+    rec.set('reclamada_cnpj', String(ficha.reclamada_cnpj).slice(0, 25))
     rec.set('funcao', String(ficha.funcao).slice(0, 300))
     if (ficha.data_admissao) rec.set('data_admissao', ficha.data_admissao + ' 12:00:00.000Z')
     if (ficha.data_desligamento)
