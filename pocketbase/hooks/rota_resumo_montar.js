@@ -3,21 +3,18 @@
 // Decisão do André (13/12):
 //  · o resumo fica no Menu do Processo, o advogado consulta rápido;
 //  · vai para o Meu Processo, mas o CLIENTE NUNCA LÊ;
-//  · quem lê para o cliente é a MARLI.
+//  · quem lê para o cliente é a MARLI, que explica e, quando não sabe, chama a
+//    equipe humana (Marli, Esther, André, Aislan assumem o chat).
 //
-// O resumo tem de ser SEGURO para o cliente ouvir: sem valor, honorário, tese
-// íntima ou avaliação de risco. O que é de advogado fica na FICHA (painel_ficha).
+// O resumo tem de ser SEGURO para o cliente ouvir: sem valor de causa, sem
+// honorário, sem avaliação de risco. O que é de advogado fica na FICHA.
 //
-// CUSTO ZERO: monta da extração já paga, lendo campo próprio de cada peça
-// (fatos_principais, dispositivo, o_que_foi_reformado, o_que_ficou_designado).
+// CUSTO ZERO: monta da extração já paga, lendo campo próprio de cada peça.
 // Não chama IA.
 //
-// ⚠ JSVM: TODA a lógica inline no callback. Função no topo NÃO é visível —
-// o build acusou isso em 13/12 (hook scoping error). Por isso: uma rota só.
-//
-// POST /backend/v1/painel/resumo/montar  { cnj, gravar }
-//
+// ⚠ JSVM: TODA a lógica inline no callback. Função no topo não é visível.
 // ⚠ Uma rota por arquivo (defeito conhecido de handler órfão).
+
 routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
   const nivel = e.auth.getString('nivel') || ''
@@ -63,7 +60,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     })
   }
 
-  // ---------- 2. utilidades (inline) ----------
+  // ---------- 2. utilidades ----------
   const blocosDe = (chave) => {
     const out = []
     for (let i = 0; i < ex.length; i++) {
@@ -79,6 +76,23 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     return v
   }
   const trecho = (v) => (v && typeof v === 'object' ? v.trecho || '' : '')
+  // a extração devolve lista de strings, de {valor,trecho} ou de objetos com campo
+  const txtDe = (item) => {
+    if (item === null || item === undefined) return ''
+    if (typeof item === 'string') return item
+    if (typeof item === 'number') return String(item)
+    if (typeof item === 'object') {
+      const centro = item.valor !== undefined ? item.valor : item
+      if (typeof centro === 'string') return centro
+      if (typeof centro === 'number') return String(centro)
+      if (centro && typeof centro === 'object') {
+        const p = centro.pedido || centro.tese || centro.titulo || centro.descricao || ''
+        const d = centro.deferido_ou_indeferido ? ' (' + centro.deferido_ou_indeferido + ')' : ''
+        if (p) return String(p) + d
+      }
+    }
+    return ''
+  }
   const primeiro = (chave, campo) => {
     const l = blocosDe(chave)
     for (let i = 0; i < l.length; i++) {
@@ -93,10 +107,12 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     const l = blocosDe(chave)
     for (let i = 0; i < l.length; i++) {
       const v = l[i].b[campo]
-      const arr = Array.isArray(v) ? v : val(v)
+      const arr = Array.isArray(v) ? v : v && typeof v === 'object' ? v.valor : v
       if (Array.isArray(arr)) {
-        for (let j = 0; j < arr.length; j++)
-          out.push({ txt: String(arr[j] || ''), id_pje: l[i].ex.id_pje })
+        for (let j = 0; j < arr.length; j++) {
+          const t = txtDe(arr[j])
+          if (t) out.push({ txt: t, id_pje: l[i].ex.id_pje })
+        }
       } else if (typeof arr === 'string' && arr) {
         out.push({ txt: arr, id_pje: l[i].ex.id_pje })
       }
@@ -106,6 +122,20 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const br = (s) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''))
     return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
+  }
+  const semRepetir = (lista) => {
+    const vistos = {}
+    const out = []
+    for (let i = 0; i < lista.length; i++) {
+      const k = String(lista[i].txt || lista[i].fato || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 90)
+      if (!k || vistos[k]) continue
+      vistos[k] = true
+      out.push(lista[i])
+    }
+    return out
   }
 
   const fontes = []
@@ -145,69 +175,114 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     )
   const contratoEmVigor = !!mVigor
 
-  // ---------- 4. o que aconteceu, em ordem ----------
+  // ---------- 4. o que já aconteceu, em ordem ----------
   const passos = []
+
+  // SENTENÇA: a mesma peça traz vários blocos e nem todos são sentença de
+  // mérito (há despacho de gratuidade e decisão de embargos). Só entra o que
+  // tem dispositivo de julgar/condenar. Dedupe por data.
   const sentencas = blocosDe('sentenca')
-  for (let i = 0; i < sentencas.length; i++) {
-    const b = sentencas[i].b
-    const d = val(b.data)
-    const disp = val(b.dispositivo)
-    if (d || disp) {
-      passos.push({
-        data: String(d || '').slice(0, 10),
-        fato: 'Sentença' + (disp ? ': ' + String(disp).slice(0, 260) : ''),
-        id_pje: sentencas[i].ex.id_pje,
-      })
-    }
+  const ehSentenca = (t) => {
+    const s = String(t || '').toLowerCase()
+    if (!s) return false
+    return (
+      s.indexOf('julgo') !== -1 ||
+      s.indexOf('condeno') !== -1 ||
+      s.indexOf('acolho') !== -1 ||
+      s.indexOf('defiro o pedido') !== -1 ||
+      s.indexOf('ante o exposto') !== -1 ||
+      s.indexOf('resolvo') !== -1
+    )
   }
+  const dataVista = {}
+  for (let i = 0; i < sentencas.length; i++) {
+    const bl = sentencas[i].b
+    const disp = val(bl.dispositivo)
+    if (!ehSentenca(disp)) continue
+    const d = String(val(bl.data) || '').slice(0, 10)
+    const chave = d || sentencas[i].ex.id_pje
+    if (dataVista[chave]) continue
+    dataVista[chave] = true
+    passos.push({
+      data: d,
+      fato: 'Sentença: ' + String(disp).slice(0, 320),
+      id_pje: sentencas[i].ex.id_pje,
+    })
+  }
+
+  // ACÓRDÃO: um bloco por acórdão; o que importa é o resultado.
   const acordaos = blocosDe('acordao_ro')
+  const acordaoVisto = {}
   for (let i = 0; i < acordaos.length; i++) {
-    const b = acordaos[i].b
-    const mant = val(b.o_que_foi_mantido)
-    const ref = val(b.o_que_foi_reformado)
+    const bl = acordaos[i].b
+    const mant = todos('acordao_ro')
+    const m = val(bl.o_que_foi_mantido)
+    const r = val(bl.o_que_foi_reformado)
+    const rel = String(val(bl.relator) || '')
+    const chave = (rel || '') + '|' + (Array.isArray(m) ? m.join(',') : String(m)).slice(0, 60)
+    if (acordaoVisto[chave]) continue
+    acordaoVisto[chave] = true
+    const partes = []
+    if (r && (Array.isArray(r) ? r.length : String(r).trim())) {
+      partes.push('reformou: ' + (Array.isArray(r) ? r.join('; ') : String(r)).slice(0, 180))
+    }
+    if (m && (Array.isArray(m) ? m.length : String(m).trim())) {
+      partes.push('manteve: ' + (Array.isArray(m) ? m.join('; ') : String(m)).slice(0, 180))
+    }
     passos.push({
       data: '',
       fato:
-        'Acórdão do recurso ordinário' +
-        (ref ? ' — reformou: ' + String(ref).slice(0, 200) : '') +
-        (mant ? ' — manteve: ' + String(mant).slice(0, 160) : ''),
+        'Julgamento do recurso ordinário (2ª instância)' +
+        (partes.length ? ' — ' + partes.join(' | ') : ''),
       id_pje: acordaos[i].ex.id_pje,
     })
   }
+
+  // DESPACHO DE ADMISSIBILIDADE
   const admiss = blocosDe('despacho_admissibilidade')
   for (let i = 0; i < admiss.length; i++) {
-    const b = admiss[i].b
+    const bl = admiss[i].b
     passos.push({
-      data: String(val(b.data) || '').slice(0, 10),
+      data: String(val(bl.data) || '').slice(0, 10),
       fato:
-        'Despacho de admissibilidade — ' +
-        String(val(b.admitiu_ou_negou) || 'decidido').slice(0, 60) +
-        (val(b.o_que_determina) ? ': ' + String(val(b.o_que_determina)).slice(0, 160) : ''),
+        'Decisão sobre subir ao TST — ' +
+        String(val(bl.admitiu_ou_negou) || 'decidida').slice(0, 80) +
+        (val(bl.o_que_determina) ? ': ' + String(val(bl.o_que_determina)).slice(0, 160) : ''),
       id_pje: admiss[i].ex.id_pje,
     })
   }
-  const atas = blocosDe('ata_audiencia_inicial')
-  for (let i = 0; i < atas.length; i++) {
-    const b = atas[i].b
-    passos.push({
-      data: String(val(b.data) || '').slice(0, 10),
-      fato:
-        'Audiência inicial' +
-        (val(b.o_que_ficou_designado)
-          ? ' — ' + String(val(b.o_que_ficou_designado)).slice(0, 160)
-          : ''),
-      id_pje: atas[i].ex.id_pje,
-    })
+
+  // AUDIÊNCIAS
+  const chavesAta = ['ata_audiencia_inicial', 'ata_audiencia_instrucao']
+  for (let k = 0; k < chavesAta.length; k++) {
+    const atas = blocosDe(chavesAta[k])
+    for (let i = 0; i < atas.length; i++) {
+      const bl = atas[i].b
+      const d = String(val(bl.data) || '').slice(0, 10)
+      const oque = val(bl.o_que_ficou_designado)
+      const enc = val(bl.encerramento)
+      passos.push({
+        data: d,
+        fato:
+          (chavesAta[k] === 'ata_audiencia_inicial'
+            ? 'Audiência inicial'
+            : 'Audiência de instrução') +
+          (oque ? ' — ' + String(oque).slice(0, 160) : '') +
+          (enc ? ' — ' + String(enc).slice(0, 120) : ''),
+        id_pje: atas[i].ex.id_pje,
+      })
+    }
   }
   passos.sort((a, b) => String(a.data).localeCompare(String(b.data)))
+  const passosUnicos = semRepetir(passos)
 
-  // ---------- 5. em discussão e pendente ----------
+  // ---------- 5. em discussão e pendente (sem tese íntima) ----------
+  // O QUE NÃO ENTRA: tese jurídica da defesa e estratégia. Isso é da ficha.
+  // O que entra: o objeto do recurso, em linguagem que o cliente entende.
   const emDiscussao = []
   const pedeRO = todos('recurso_ordinario', 'o_que_pede')
-  for (let i = 0; i < pedeRO.length; i++) emDiscussao.push(String(pedeRO[i].txt).slice(0, 300))
-  const tesesRec = todos('recurso_ordinario', 'teses_do_recurso')
-  for (let i = 0; i < tesesRec.length && emDiscussao.length < 8; i++)
-    emDiscussao.push(String(tesesRec[i].txt).slice(0, 220))
+  for (let i = 0; i < pedeRO.length && emDiscussao.length < 4; i++)
+    emDiscussao.push(String(pedeRO[i].txt).slice(0, 240))
   addFonte('em_discussao', pedeRO[0])
 
   const pendente = []
@@ -223,9 +298,23 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     const rp = sentencas[i].b.resultado_por_pedido
     const arr = Array.isArray(rp) ? rp : val(rp)
     if (Array.isArray(arr) && arr.length) {
-      pendente.push(
-        'A sentença apreciou ' + arr.length + ' pedido(s); o restante segue o curso do recurso.',
-      )
+      const def = []
+      const ind = []
+      for (let j = 0; j < arr.length; j++) {
+        const it = arr[j] && arr[j].valor !== undefined ? arr[j].valor : arr[j]
+        if (!it || typeof it !== 'object') continue
+        const nome = String(it.pedido || '').slice(0, 80)
+        if (!nome) continue
+        if (
+          String(it.deferido_ou_indeferido || '')
+            .toLowerCase()
+            .indexOf('defer') === 0
+        )
+          def.push(nome)
+        else ind.push(nome)
+      }
+      if (def.length) pendente.push('Foram deferidos: ' + def.slice(0, 6).join('; ') + '.')
+      if (ind.length) pendente.push('Foram indeferidos: ' + ind.slice(0, 6).join('; ') + '.')
       break
     }
   }
@@ -235,7 +324,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const temAcordao = acordaos.length > 0
   const temSentenca = sentencas.length > 0
   let fase = ''
-  if (temAdmiss) fase = 'Em recurso para o TST — a admissibilidade já foi decidida'
+  if (temAdmiss) fase = 'Em recurso para o TST — a decisão sobre subir já foi tomada'
   else if (temAcordao) fase = 'Em segunda instância — o recurso ordinário já foi julgado'
   else if (temSentenca) fase = 'Em primeira instância — já houve sentença'
   else fase = 'Processo em andamento'
@@ -245,8 +334,8 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     const admitiu = String(val(admiss[0].b.admitiu_ou_negou) || '').toLowerCase()
     if (admitiu.indexOf('neg') !== -1 || admitiu.indexOf('não') !== -1) {
       proximos.push({
-        passo: 'Aguarda-se o agravo de instrumento ou o trânsito do processo',
-        base: 'CLT art. 896 § 5º — negada a admissibilidade, cabe agravo de instrumento no prazo de 8 dias',
+        passo: 'Aguarda-se o agravo de instrumento ou o encerramento do processo',
+        base: 'CLT art. 896 § 5º — negada a subida, cabe agravo de instrumento no prazo de 8 dias',
       })
     } else {
       proximos.push({
@@ -262,13 +351,13 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   } else if (temSentenca) {
     proximos.push({
       passo: 'Aguardam-se embargos de declaração ou recurso ordinário',
-      base: 'CLT art. 897 — recurso ordinário em 8 dias da publicação da sentença',
+      base: 'CLT art. 897 — recurso ordinário em 8 dias da publicação',
     })
   }
   if (contratoEmVigor) {
     proximos.push({
       passo:
-        'O contrato continua em vigor — não há, por isso, rescisão contratual nem liberação de FGTS neste momento',
+        'O contrato continua em vigor — por isso não há rescisão contratual nem liberação de FGTS neste momento',
       base: 'a própria petição inicial declara que o contrato se encontra em vigor',
     })
   }
@@ -282,7 +371,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     })
   }
 
-  // ---------- 7. texto para conversa ----------
+  // ---------- 7. texto para conversa (é o que a Marli cita) ----------
   const linhas = []
   linhas.push('Em que pé está: ' + fase + '.')
   if (reclamante && reclamada) linhas.push('Partes: ' + reclamante + ' × ' + reclamada + '.')
@@ -297,17 +386,21 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
   if (fatos && String(fatos.valor))
     linhas.push('O que motivou a ação: ' + String(fatos.valor).slice(0, 500))
-  if (passos.length) {
+  if (passosUnicos.length) {
     linhas.push('O que já aconteceu:')
-    for (let i = 0; i < passos.length && i < 8; i++)
-      linhas.push('  • ' + (passos[i].data ? br(passos[i].data) + ' — ' : '') + passos[i].fato)
+    for (let i = 0; i < passosUnicos.length && i < 8; i++)
+      linhas.push(
+        '  • ' +
+          (passosUnicos[i].data ? br(passosUnicos[i].data) + ' — ' : '') +
+          passosUnicos[i].fato,
+      )
   }
   if (emDiscussao.length) {
     linhas.push('Em discussão:')
-    for (let i = 0; i < emDiscussao.length && i < 5; i++) linhas.push('  • ' + emDiscussao[i])
+    for (let i = 0; i < emDiscussao.length && i < 4; i++) linhas.push('  • ' + emDiscussao[i])
   }
   if (pendente.length) {
-    linhas.push('Ainda pendente:')
+    linhas.push('O que a sentença decidiu:')
     for (let i = 0; i < pendente.length && i < 5; i++) linhas.push('  • ' + pendente[i])
   }
   linhas.push('Próximos passos prováveis:')
@@ -318,7 +411,9 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
 
   const resumo = {
     fase_caso: fase,
-    o_que_aconteceu: passos.map((p) => (p.data ? br(p.data) + ' — ' : '') + p.fato).join('\n'),
+    o_que_aconteceu: passosUnicos
+      .map((p) => (p.data ? br(p.data) + ' — ' : '') + p.fato)
+      .join('\n'),
     em_discussao: emDiscussao.join('\n'),
     o_que_pendente: pendente.join('\n'),
     proxima_providencia: proximos.length ? proximos[0].passo : '',
