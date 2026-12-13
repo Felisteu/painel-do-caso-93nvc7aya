@@ -340,14 +340,16 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     if (Array.isArray(arr)) {
       for (let i = 0; i < arr.length; i++) {
         const it = arr[i]
-        if (it && typeof it === 'object' && typeof it.valor === 'number') {
+        if (it && typeof it === 'object') {
+          // o rol final é a lista OFICIAL: entra inteiro, com ou sem valor,
+          // porque é ele que o advogado lê. Só os itens com valor somam.
           rolFinal.push({
             pedido: String(it.pedido || '').slice(0, 300),
-            valor: it.valor,
+            valor: typeof it.valor === 'number' ? it.valor : null,
             trecho: String(it.trecho || '').slice(0, 300),
             id_pje: blocosIni[blocosIni.length - 1].ex.id_pje,
           })
-          somaPedidos += it.valor
+          if (typeof it.valor === 'number') somaPedidos += it.valor
         }
       }
     }
@@ -539,7 +541,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     soma_pedidos: somaPedidos,
     soma_fonte: somaFonte,
     rol_final: rolFinal,
-    pedidos: pedidos,
+    // a LISTA mostrada é o rol final (sem repetição). `pedidos_texto` guarda
+    // tudo o que aparece no corpo, para conferência, e não é somado.
+    pedidos: rolFinal.length ? rolFinal : pedidos,
+    pedidos_texto: pedidos.length,
     teses_inicial: tesesInicial,
     teses_defesa: tesesDefesa,
     preliminares: preliminares,
