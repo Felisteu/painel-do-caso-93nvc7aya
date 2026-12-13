@@ -530,6 +530,15 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
   }
 
+  console.log(
+    '[ficha] resultado: ' +
+      resultadoDecisoes.length +
+      ' | sentencas blocos: ' +
+      blocosDe('sentenca').length +
+      ' | acordaos: ' +
+      blocosDe('acordao_ro').length,
+  )
+
   // ---------- 6. documentos: medido × inferido, SEPARADOS ----------
   const pecasNosAutos = []
   const vistosPeca = {}
