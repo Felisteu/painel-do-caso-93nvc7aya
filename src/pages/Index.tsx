@@ -16,6 +16,7 @@ type Linha = {
   tipo: string
   origem: string
   executor?: string
+  descricao?: string
 }
 
 type Tarefa = {
@@ -38,6 +39,8 @@ type Dashboard = {
   totais: { prazos: number; audiencias: number; tarefas: number }
   erro_fonte: Record<string, string>
   erro_tarefas: string
+  fonte_prazos?: 'prazos' | 'eventos'
+  erro_prazos?: string
   limitacao?: Record<string, string>
 }
 
@@ -101,19 +104,26 @@ function Bloco({
                   onClick={() => navigate('/caso?cnj=' + l.cnj)}
                   className="flex w-full flex-col gap-0.5 py-2.5 text-left hover:bg-accent/50"
                 >
+                  {/* O conteúdo abaixo é o MESMO do evento no Google Agenda:
+                      título = {sigla do executor}-{tipo}-{cliente}; dia = vencimento
+                      fatal; descrição = Processo/Cliente/Adverso/Tipo/Tribunal. */}
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-sm font-medium">
-                      {l.parte || 'Parte não identificada'}
+                    <span className="font-mono text-xs font-semibold tabular-nums">
+                      {dataBR(l.quando)}
                     </span>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                      {dataHoraBR(l.quando)}
-                    </span>
+                    {l.executor && (
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {l.executor}
+                      </span>
+                    )}
                   </div>
-                  <span className="text-xs text-muted-foreground">
-                    {l.motivo}
-                    {l.executor ? ' · ' + l.executor : ''}
-                  </span>
-                  <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
+                  <span className="text-sm font-medium leading-snug">{l.motivo}</span>
+                  {l.parte && l.parte !== l.motivo && (
+                    <span className="text-[11px] text-muted-foreground">{l.parte}</span>
+                  )}
+                  {l.cnj && (
+                    <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
+                  )}
                 </button>
               </li>
             ))}
@@ -283,7 +293,7 @@ export default function Dashboard() {
               icone={<FileWarning size={18} />}
               linhas={dados.prazos}
               vazio="Nenhum prazo fatal vencendo nos próximos 30 dias."
-              erroFonte={dados.erro_fonte?.prazos}
+              erroFonte={dados.erro_prazos || dados.erro_fonte?.prazos}
               tom="ambar"
             />
             <Bloco

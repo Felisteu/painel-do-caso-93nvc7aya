@@ -143,6 +143,54 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     } catch (_) {}
   }
 
+  // ---------------- PRAZOS: o MESMO conteúdo que vai para o Google Agenda ----------------
+  // Pedido do André (13/12): "nesse card exatamente o que vai para o google".
+  //
+  // O card deixa de ser uma interpretação e passa a mostrar os campos que a
+  // Gestão de Prazos monta em google_agenda_prazos.js:
+  //   TÍTULO   = {3 primeiras letras do 1º nome do executor}-{tipo curto}-{cliente}
+  //              e "OK-" na frente quando protocolado
+  //   DIA      = data_vencimento_fatal
+  //   DESCR.   = Processo / Cliente / Adverso / Tipo / Tribunal + Descrição e
+  //              Observações quando existirem
+  //
+  // A lista vem da coleção `prazos` do próprio app (50473), pela ROTA dele
+  // (`/backend/v1/prazos/agenda`), que repassa a permissão — o mesmo padrão que
+  // o app usa para processos. Não se mexe na regra da coleção.
+  //
+  // Se a rota não existir/responder, cai no caminho antigo (eventos) e a tela
+  // DIZ que caiu — não mistura os dois em silêncio.
+  let prazosGoogle = []
+  let fontePrazos = 'eventos'
+  let erroPrazosGoogle = ''
+  if (hubToken) {
+    try {
+      const rq = $http.send({
+        url:
+          'https://gestao-de-prazos-30a23.shrd03-1.internal.goskip.dev' +
+          '/backend/v1/prazos/agenda?de=' +
+          iso(hoje) +
+          '&ate=' +
+          emDias(30),
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + hubToken },
+        timeout: 30,
+      })
+      if (rq.statusCode === 200 && rq.json && Array.isArray(rq.json.itens)) {
+        prazosGoogle = rq.json.itens
+        fontePrazos = 'prazos'
+      } else if (rq.statusCode === 404) {
+        erroPrazosGoogle = 'a rota de agenda da Gestão de Prazos ainda não existe'
+      } else if (rq.statusCode === 401 || rq.statusCode === 403) {
+        erroPrazosGoogle = 'sua sessão no Hub expirou'
+      } else {
+        erroPrazosGoogle = 'Gestão de Prazos respondeu ' + rq.statusCode
+      }
+    } catch (err) {
+      erroPrazosGoogle = 'falha ao ler a Gestão de Prazos: ' + String(err)
+    }
+  }
+
   // ---------------- eventos ----------------
   // lê 800 eventos recentes: cobre os prazos da janela + os fechamentos deles
   const evPrazos = []
@@ -208,38 +256,56 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     if (id) fechado[id] = ev.tipo === 'prazo.cancelado' ? 'Cancelado' : 'Protocolado'
   }
 
-  // ---------------- prazos: próximos 30 dias, sem os fechados ----------------
+  // ===== prazos: quando a rota da Gestão de Prazos responde, vale ela =====
+  // ela já devolve exatamente os campos do Google (titulo, dia, descricao).
   const prazoVisto = {}
   const blocoPrazos = []
-  for (const ev of evPrazos) {
-    const id = String(ev.origem_registro_id || ev.id)
-    if (prazoVisto[id]) continue // o mais recente vale
-    prazoVisto[id] = true
+  if (fontePrazos === 'prazos') {
+    for (const p of prazosGoogle) {
+      if (!p || !p.dia) continue
+      blocoPrazos.push({
+        cnj: N(p.cnj),
+        cnj_fmt: String(p.cnj || ''),
+        parte: String(p.cliente || '') || parte(p.cnj),
+        quando: String(p.dia).slice(0, 10),
+        motivo: String(p.titulo || ''),
+        descricao: String(p.descricao || ''),
+        executor: String(p.executor || ''),
+        executor_id: String(p.executor_id || ''),
+        tipo: 'prazo',
+        origem: String(p.id || ''),
+      })
+    }
+  } else
+    for (const ev of evPrazos) {
+      const id = String(ev.origem_registro_id || ev.id)
+      if (prazoVisto[id]) continue // o mais recente vale
+      prazoVisto[id] = true
 
-    const p = ev.payload || {}
-    const venc = String(p.data_vencimento_fatal || '').slice(0, 10)
-    const execId = String(p.executor_hub_id || '')
-    if (!venc) continue
-    // só o que ainda vai vencer: hoje até +30 dias
-    if (venc < iso(hoje) || venc > emDias(30)) continue
-    // já cumprido ou cancelado (por evento, não pelo status da criação)
-    if (fechado[id]) continue
-    // e também pelo status de criação, que às vezes vem certo
-    const st = String(p.status || '')
-    if (st === 'Concluído' || st === 'Protocolado' || st === 'Cancelado') continue
+      const p = ev.payload || {}
+      const venc = String(p.data_vencimento_fatal || '').slice(0, 10)
+      const execId = String(p.executor_hub_id || '')
+      if (!venc) continue
+      // só o que ainda vai vencer: hoje até +30 dias
+      if (venc < iso(hoje) || venc > emDias(30)) continue
+      // já cumprido ou cancelado (por evento, não pelo status da criação)
+      if (fechado[id]) continue
+      // e também pelo status de criação, que às vezes vem certo
+      const st = String(p.status || '')
+      if (st === 'Concluído' || st === 'Protocolado' || st === 'Cancelado') continue
 
-    blocoPrazos.push({
-      cnj: N(ev.numero_cnj),
-      cnj_fmt: String(ev.numero_cnj || ''),
-      parte: parte(ev.numero_cnj),
-      quando: venc,
-      motivo: 'Prazo fatal · ' + (st || 'em aberto'),
-      executor: nomePorId[execId] || (execId ? 'executor' : 'sem executor'),
-      executor_id: execId,
-      tipo: 'prazo',
-      origem: id,
-    })
-  }
+      blocoPrazos.push({
+        cnj: N(ev.numero_cnj),
+        cnj_fmt: String(ev.numero_cnj || ''),
+        parte: parte(ev.numero_cnj),
+        quando: venc,
+        motivo: 'Prazo fatal · ' + (st || 'em aberto'),
+        executor: nomePorId[execId] || (execId ? 'executor' : 'sem executor'),
+        executor_id: execId,
+        tipo: 'prazo',
+        origem: id,
+      })
+    }
   blocoPrazos.sort((a, b) => String(a.quando).localeCompare(String(b.quando)))
 
   // ---------------- audiências: de hoje a +60 dias ----------------
@@ -344,5 +410,7 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     },
     erro_fonte: erroFonte,
     erro_tarefas: erroTarefas,
+    fonte_prazos: fontePrazos,
+    erro_prazos: erroPrazosGoogle,
   })
 })
