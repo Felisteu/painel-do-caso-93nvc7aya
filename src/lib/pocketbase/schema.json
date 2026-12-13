@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T21:15:01.237Z",
+  "generatedAt": "2026-12-13T22:34:57.352Z",
   "collections": [
     {
       "name": "users",
@@ -167,6 +167,42 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "proximos_passos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "resumo_conversa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "liberado_marli",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sigiloso",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "liberado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "liberado_em",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
