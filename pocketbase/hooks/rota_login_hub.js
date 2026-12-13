@@ -74,7 +74,15 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
       const col = $app.findCollectionByNameOrId('_pb_users_auth_')
       const u = new Record(col)
       u.setEmail(email)
-      u.setPassword(randomString(40))
+      // senha local aleatória: esta conta nunca entra por senha (o login é pelo
+      // Hub), então o valor existe só para satisfazer a coleção de usuários.
+      let senhaLocal = ''
+      try {
+        senhaLocal = $security.randomString(40)
+      } catch (_) {
+        senhaLocal = 'painel-' + local.id + '-' + String(Date.now())
+      }
+      u.setPassword(senhaLocal)
       u.setVerified(true)
       u.set('name', String(hubRec.name || hubRec.nome_completo || email))
       u.set('nivel', nivelHub || 'Assistente')
