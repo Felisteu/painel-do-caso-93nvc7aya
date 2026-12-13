@@ -121,7 +121,7 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
   if (hubToken && !erroFonte.hub) {
     try {
       const rad = $http.send({
-        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome',
+        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome_completo',
         method: 'GET',
         headers: H,
         timeout: 25,
@@ -131,7 +131,7 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
           nomePorId[a.id] = String(a.nome || a.nome_completo || '')
       }
       const rco = $http.send({
-        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome',
+        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome_completo',
         method: 'GET',
         headers: H,
         timeout: 25,

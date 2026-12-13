@@ -70,7 +70,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
       const r = $http.send({
         url:
           HUB +
-          '/api/collections/processos/records?perPage=1&filter=' +
+          '/api/collections/processos/records?perPage=1&fields=id,numero_processo,status,fase_processual,vara,comarca,tribunal,tipo_acao,nome_classe,valor_causa,data_distribuicao,adverso_id,adverso_polo&filter=' +
           encodeURIComponent(filtroCnj),
         method: 'GET',
         headers: H,
@@ -181,7 +181,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
   if (hubToken) {
     try {
       const ra = $http.send({
-        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome',
+        url: HUB + '/api/collections/advogados/records?perPage=200&fields=id,nome_completo',
         method: 'GET',
         headers: H,
         timeout: 20,
@@ -193,7 +193,7 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
       }
       // os que não são advogado (ex.: correspondente) também têm nome no Hub
       const ra2 = $http.send({
-        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome',
+        url: HUB + '/api/collections/correspondentes/records?perPage=200&fields=id,nome_completo',
         method: 'GET',
         headers: H,
         timeout: 20,
@@ -431,7 +431,11 @@ routerAdd('GET', '/backend/v1/painel/caso', (e) => {
           vara: processo.vara || '',
           comarca: processo.comarca || '',
           tribunal: processo.tribunal || '',
-          tipo_acao: processo.tipo_acao || '',
+          // o PJe grava o tipo em CÓDIGO (ATOrd, CumPrSe, ATSum). O nome
+          // legível está em `nome_classe` em parte dos registros. Usa o nome;
+          // se não houver, mostra o código — nunca inventar o nome.
+          tipo_acao: processo.nome_classe || processo.tipo_acao || '',
+          tipo_acao_codigo: processo.tipo_acao || '',
           valor_causa: processo.valor_causa || 0,
           distribuicao: String(processo.data_distribuicao || '').slice(0, 10),
         }
