@@ -10,13 +10,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
  * Entrada do Painel do Caso — igual aos outros apps do escritório:
  * a pessoa entra com o e-mail e a senha DO HUB. Não existe senha própria aqui.
  *
- * O que acontece ao entrar:
- *  1. autentica no Hub e guarda o token do Hub (é o que permite ler processos);
- *  2. troca esse token por uma sessão local, para o app saber o nível;
- *  3. o nível vem do banco deste app, não da tela.
+ * ⚠ O login NÃO é feito pelo navegador: o Hub público recusa POST em /api/…
+ * (nginx 405). Quem autentica é o servidor deste app (`/painel/login-hub`), e
+ * ele devolve duas coisas:
+ *   - `token`: sessão local, que carrega o nível;
+ *   - `hub_token`: o token do Hub, guardado na aba e mandado em X-Hub-Token
+ *     para ler processos, prazos e audiências.
  */
-const HUB = 'https://hub-de-cadastros-1f843.goskip.app'
-
 export default function Login() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
@@ -29,37 +29,19 @@ export default function Login() {
     setErro('')
     setCarregando(true)
     try {
-      // 1. autentica no Hub
-      let tokenHub = ''
-      try {
-        const r = await fetch(HUB + '/api/collections/users/auth-with-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identity: email.trim(), password: senha }),
-        })
-        const d = await r.json()
-        if (r.status !== 200 || !d.token) {
-          setErro('E-mail ou senha do Hub não conferem.')
-          return
-        }
-        tokenHub = d.token
-      } catch {
-        setErro('Não consegui falar com o Hub agora. Tente de novo em instantes.')
-        return
-      }
-
-      // 2. troca o token do Hub por uma sessão local (define o nível)
-      const r2 = await pb.send('/backend/v1/painel/login-hub', {
+      const r = await pb.send('/backend/v1/painel/login-hub', {
         method: 'POST',
-        body: { token: tokenHub },
+        body: { email: email.trim(), senha },
       })
-      if (!r2?.token) {
+
+      if (!r?.token) {
         setErro('Entrei no Hub, mas este app não liberou o acesso. Fale com o administrador.')
         return
       }
-      pb.authStore.save(r2.token, r2.record)
-      guardarTokenHub(tokenHub)
-      if (!r2.record?.nivel) {
+      pb.authStore.save(r.token, r.record)
+      guardarTokenHub(String(r.hub_token || ''))
+
+      if (!r.record?.nivel) {
         setErro(
           'Sua conta existe, mas ainda não tem nível definido no Painel. Peça ao administrador.',
         )
@@ -69,7 +51,13 @@ export default function Login() {
       }
       navigate('/', { replace: true })
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'não foi possível entrar')
+      const msg = e instanceof Error ? e.message : String(e)
+      // mensagem do servidor já vem em português, com o motivo
+      setErro(
+        msg.includes('não conferem')
+          ? 'E-mail ou senha do Hub não conferem.'
+          : msg || 'não foi possível entrar',
+      )
     } finally {
       setCarregando(false)
     }

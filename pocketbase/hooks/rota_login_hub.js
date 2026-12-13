@@ -1,31 +1,42 @@
 /// rota_login_hub.js
 ///
-/// Entrada do Painel do Caso — PADRÃO DOS OUTROS APPS: o usuário entra com o
-/// token do HUB, não com uma senha local deste app.
+/// Entrada do Painel do Caso. O acesso é o do HUB — este app não tem senha
+/// própria. É o mesmo padrão dos outros apps do escritório.
 ///
-/// POST /backend/v1/painel/login-hub  { token }
+/// POST /backend/v1/painel/login-hub
+///   { email, senha }  → forma normal: a pessoa digita o acesso do Hub
+///   { token }         → quando já existe um token do Hub em mão
 ///
-/// 1. Valida o token no Hub (`auth-refresh`) e obtém o registro de lá.
-/// 2. Acha (ou cria) o usuário de MESMO e-mail aqui, e emite um token local.
-/// 3. Devolve token local + record com o `nivel`.
+/// ⚠ POR QUE O LOGIN PASSA PELO SERVIDOR: o Hub público recusa POST em /api/…
+/// (nginx responde 405, medido em 12/12). O navegador nunca conseguiria
+/// autenticar direto. Então o front manda e-mail/senha para cá, esta rota
+/// autentica no Hub pela rede interna, e devolve:
+///   - `token`: sessão local deste app (é o que guarda o `nivel`);
+///   - `hub_token`: o token do Hub, que o front guarda na aba e manda em
+///     `X-Hub-Token` nas leituras de processo, prazo e audiência;
+///   - `record`: id, e-mail, nome e nível.
 ///
-/// O Hub é a única fonte de identidade. Este app não tem senha própria: quem
-/// não existe no Hub não entra. A conta local é só o espelho que guarda o
-/// `nivel` — e o nível de um usuário novo é o MENOR (Assistente), nunca Admin,
-/// porque quem define Advogado/Admin é o André pelo banco.
-///
-/// Nível CRUZADO com o do Hub: se o Hub marca a pessoa como Admin
-/// (`is_admin` ou perfil Admin), ela nasce Admin aqui também — evita trancar o
-/// dono fora do próprio app.
+/// O Hub é a única fonte de identidade: quem não existe lá não entra.
+/// A conta local é o espelho que guarda o nível. Nível de conta nova é o MENOR
+/// (Assistente) — Advogado e Admin são definidos pelo André. Exceção: se o Hub
+/// já marca a pessoa como Admin (`is_admin` ou perfil Admin), ela nasce Admin
+/// aqui também, para não trancar o dono fora do próprio app.
 ///
 /// REGRA JSVM: tudo inline no callback.
 routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
   const info = e.requestInfo()
   const body = (info && info.body) || {}
-  const token = String(body.token || '')
+  const emailInformado = String(body.email || '')
+    .trim()
+    .toLowerCase()
+  const senhaInformada = String(body.senha || body.password || '')
+  const tokenInformado = String(body.token || '')
     .replace(/^Bearer\s+/i, '')
     .trim()
-  if (!token) return e.json(400, { erro: 'token obrigatório' })
+
+  if (!tokenInformado && (!emailInformado || !senhaInformada)) {
+    return e.json(400, { erro: 'informe e-mail e senha do Hub' })
+  }
 
   const HUB = (
     $secrets.get('PAINEL_HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev'
@@ -33,24 +44,54 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
     .trim()
     .replace(/\/+$/, '')
 
-  // ---- 1. valida no Hub ----
   let hubRec = null
-  try {
-    const r = $http.send({
-      url: HUB + '/api/collections/users/auth-refresh',
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({}),
-      timeout: 15,
-    })
-    if (r.statusCode === 200 && r.json && r.json.record) hubRec = r.json.record
-    else if (r.statusCode === 401 || r.statusCode === 403) {
-      return e.json(401, { erro: 'sessão do Hub inválida ou expirada' })
+  let hubToken = ''
+
+  // ---- 1. identidade no Hub ----
+  if (tokenInformado) {
+    // veio com token: confirma e pega o registro atualizado
+    try {
+      const r = $http.send({
+        url: HUB + '/api/collections/users/auth-refresh',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokenInformado },
+        body: JSON.stringify({}),
+        timeout: 15,
+      })
+      if (r.statusCode === 200 && r.json && r.json.record) {
+        hubRec = r.json.record
+        hubToken = String(r.json.token || tokenInformado)
+      } else if (r.statusCode === 401 || r.statusCode === 403) {
+        return e.json(401, { erro: 'sessão do Hub inválida ou expirada' })
+      }
+    } catch (err) {
+      console.log('[painel/login-hub] Hub falhou no refresh: ' + String(err))
+      return e.json(503, { erro: 'não consegui falar com o Hub agora' })
     }
-  } catch (err) {
-    console.log('[painel/login-hub] Hub falhou: ' + String(err))
-    return e.json(503, { erro: 'não consegui falar com o Hub agora' })
+  } else {
+    // veio com e-mail e senha: autentica no Hub, pela rede interna
+    try {
+      const r = $http.send({
+        url: HUB + '/api/collections/users/auth-with-password',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identity: emailInformado, password: senhaInformada }),
+        timeout: 20,
+      })
+      if (r.statusCode === 200 && r.json && r.json.token && r.json.record) {
+        hubRec = r.json.record
+        hubToken = String(r.json.token)
+      } else if (r.statusCode === 400) {
+        return e.json(401, { erro: 'e-mail ou senha do Hub não conferem' })
+      } else {
+        return e.json(502, { erro: 'o Hub recusou o login (HTTP ' + r.statusCode + ')' })
+      }
+    } catch (err) {
+      console.log('[painel/login-hub] Hub falhou no login: ' + String(err))
+      return e.json(503, { erro: 'não consegui falar com o Hub agora' })
+    }
   }
+
   if (!hubRec) return e.json(401, { erro: 'sessão do Hub inválida' })
 
   const email = String(hubRec.email || '')
@@ -58,12 +99,11 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
     .toLowerCase()
   if (!email) return e.json(400, { erro: 'registro do Hub sem e-mail' })
 
-  // nível que o Hub indica, se indicar
   const perfilHub = String(hubRec.perfil || '')
   const ehAdminHub = hubRec.is_admin === true || perfilHub === 'Admin'
   const nivelHub = ehAdminHub ? 'Admin' : perfilHub === 'Advogado' ? 'Advogado' : ''
 
-  // ---- 2. acha ou cria o espelho local ----
+  // ---- 2. espelho local ----
   let local = null
   try {
     local = $app.findAuthRecordByEmail('_pb_users_auth_', email)
@@ -74,13 +114,13 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
       const col = $app.findCollectionByNameOrId('_pb_users_auth_')
       const u = new Record(col)
       u.setEmail(email)
-      // senha local aleatória: esta conta nunca entra por senha (o login é pelo
-      // Hub), então o valor existe só para satisfazer a coleção de usuários.
+      // senha aleatória: esta conta nunca entra por senha (o acesso é o do Hub).
+      // O valor só existe para satisfazer a coleção de usuários.
       let senhaLocal = ''
       try {
         senhaLocal = $security.randomString(40)
       } catch (_) {
-        senhaLocal = 'painel-' + local.id + '-' + String(Date.now())
+        senhaLocal = 'painel-' + email + '-' + String(Date.now())
       }
       u.setPassword(senhaLocal)
       u.setVerified(true)
@@ -96,8 +136,7 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
       return e.json(500, { erro: 'não foi possível preparar o acesso' })
     }
   } else {
-    // mantém o nome em dia; NÃO sobe nível de ninguém automaticamente.
-    // Só promove a Admin se o Hub disser Admin e o local ainda não for.
+    // nome em dia; e só promove a Admin se o Hub disser Admin
     let mudou = false
     const nomeHub = String(hubRec.name || hubRec.nome_completo || '')
     if (nomeHub && local.getString('name') !== nomeHub) {
@@ -117,7 +156,7 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
     }
   }
 
-  // ---- 3. token local (cadeia de fallback do JSVM) ----
+  // ---- 3. sessão local (cadeia de fallback do JSVM) ----
   let localToken = ''
   try {
     const imp = $app.impersonate('_pb_users_auth_', local.id, 300)
@@ -143,6 +182,7 @@ routerAdd('POST', '/backend/v1/painel/login-hub', (e) => {
   return e.json(200, {
     ok: true,
     token: localToken,
+    hub_token: hubToken,
     record: {
       id: local.id,
       email: local.getString('email'),
