@@ -487,7 +487,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     if (!chavePeca) continue
     const blocosD = blocosDe(chavePeca)
     for (let j = 0; j < blocosD.length; j++) {
-      const bl = blocosD[j].b
+      const bl = blocosD[j] && blocosD[j].b
+      if (!bl) continue
       const rp = bl.resultado_por_pedido
       const arr = Array.isArray(rp) ? rp : rp && rp.valor
       if (Array.isArray(arr) && arr.length) {
