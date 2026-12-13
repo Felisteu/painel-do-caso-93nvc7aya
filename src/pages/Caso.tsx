@@ -40,6 +40,15 @@ type Prazo = {
   descricao?: string
 }
 
+type Preparacao = {
+  audiencia_id: string
+  tarefa: string
+  data: string
+  dias: number
+  data_audiencia: string
+  tipo_audiencia: string
+}
+
 type Caso = {
   nivel: string
   cnj: string
@@ -61,6 +70,9 @@ type Caso = {
   adversos: { id: string; nome: string; polo: string; telefone: string }[]
   adverso_texto: string
   prazos: Prazo[]
+  preparacao?: Preparacao[]
+  fonte_preparacao?: string
+  erro_preparacao?: string
   audiencias: {
     id: string
     tipo: string
@@ -498,6 +510,44 @@ export default function Caso() {
                           </pre>
                         </details>
                       )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* PREPARAÇÃO DA AUDIÊNCIA — é da Esther (coluna do meio do Portal da
+              Assistente), não é prazo. Aqui é só leitura: quem marca é ela, lá.
+              Decisão do André 13/12 (caminho A). */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">
+                Preparação da audiência ({caso.preparacao?.length || 0})
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Tarefas da assistente na régua da audiência. Ela marca como feita no portal dela —
+                aqui é só acompanhamento.
+              </p>
+            </CardHeader>
+            <CardContent className="pt-0">
+              {caso.erro_preparacao ? (
+                <p className="py-2 text-xs text-muted-foreground">
+                  Não consegui ler a régua: {caso.erro_preparacao}. Isto não significa que não há
+                  tarefa.
+                </p>
+              ) : (caso.preparacao?.length || 0) === 0 ? (
+                <p className="py-2 text-sm text-muted-foreground">
+                  Nenhuma tarefa de preparação pendente para este processo.
+                </p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {caso.preparacao!.map((p, i) => (
+                    <li key={p.audiencia_id + i} className="flex items-baseline gap-3 py-2">
+                      <span className="w-24 shrink-0 text-xs font-semibold tabular-nums">
+                        {dataBR(p.data)}
+                      </span>
+                      <span className="text-sm leading-snug">{p.tarefa}</span>
                     </li>
                   ))}
                 </ul>
