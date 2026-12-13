@@ -29,30 +29,21 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "nivel",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "Admin",
-            "Advogado",
-            "Assistente"
-          ]
+          "selectValues": ["Admin", "Advogado", "Assistente"]
         }
       ],
       "indexes": [
@@ -154,24 +145,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"]
     },
     {
       "name": "painel_anotacoes",
@@ -195,11 +179,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Fato informado",
-            "Preferência do cliente",
-            "Decisão confirmada"
-          ]
+          "selectValues": ["Fato informado", "Preferência do cliente", "Decisão confirmada"]
         },
         {
           "name": "texto",
@@ -224,19 +204,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -284,24 +259,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"
-      ]
+      "indexes": ["CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"]
     },
     {
       "name": "painel_linha_tempo",
@@ -331,14 +299,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Publicação",
-            "Audiência",
-            "Prazo",
-            "Peça",
-            "Anotação",
-            "Outro"
-          ]
+          "selectValues": ["Publicação", "Audiência", "Prazo", "Peça", "Anotação", "Outro"]
         },
         {
           "name": "titulo",
@@ -387,19 +348,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -610,24 +566,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX `idx_painel_ficha_cnj` ON `painel_ficha` (cnj)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX `idx_painel_ficha_cnj` ON `painel_ficha` (cnj)"]
     },
     {
       "name": "painel_publicacao",
@@ -675,24 +624,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX `idx_painel_pub_cnj` ON `painel_publicacao` (cnj)"
-      ]
+      "indexes": ["CREATE INDEX `idx_painel_pub_cnj` ON `painel_publicacao` (cnj)"]
     }
   ]
 }
