@@ -479,15 +479,17 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   // A ficha tem de dizer o que a sentença e o acórdão DECIDIRAM, pedido por
   // pedido. É o que o advogado consulta — não a citação.
   const resultadoDecisoes = []
-  for (let i = 0; i < decisoes.length; i++) {
-    const d = decisoes[i]
-    if (d.tipo !== 'Sentença' && d.tipo !== 'Acórdão do RO') continue
-    const chavePeca =
-      d.tipo === 'Sentença' ? 'sentenca' : d.tipo === 'Acórdão do RO' ? 'acordao_ro' : ''
-    if (!chavePeca) continue
-    const blocosD = blocosDe(chavePeca)
-    for (let j = 0; j < blocosD.length; j++) {
-      const bl = blocosD[j] && blocosD[j].b
+  // Percorre as PEÇAS (sentença e acórdão), uma vez cada — não a lista de
+  // decisões, que repete o mesmo id e fazia o laço aninhado perder o bloco.
+  const chavesResultado = [
+    ['sentenca', 'Sentença'],
+    ['acordao_ro', 'Acórdão do RO'],
+  ]
+  const paresResultado = []
+  for (let q = 0; q < chavesResultado.length; q++) {
+    const listaL = blocosDe(chavesResultado[q][0])
+    for (let j = 0; j < listaL.length; j++) {
+      const bl = listaL[j] && listaL[j].b
       if (!bl) continue
       const rp = bl.resultado_por_pedido
       const arr = Array.isArray(rp) ? rp : rp && rp.valor
@@ -504,7 +506,11 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
           })
         }
         if (itens.length) {
-          resultadoDecisoes.push({ decisao: d.tipo, id_pje: d.id_pje, itens: itens })
+          resultadoDecisoes.push({
+            decisao: chavesResultado[q][1],
+            id_pje: listaL[j].ex.id_pje,
+            itens: itens,
+          })
         }
       }
       const mant = bl.o_que_foi_mantido
@@ -513,8 +519,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
       const r = ref && ref.valor !== undefined ? ref.valor : ref
       if ((Array.isArray(m) && m.length) || (Array.isArray(r) && r.length)) {
         resultadoDecisoes.push({
-          decisao: d.tipo,
-          id_pje: d.id_pje,
+          decisao: chavesResultado[q][1],
+          id_pje: listaL[j].ex.id_pje,
           manteve: Array.isArray(m) ? m.map((x) => String(x).slice(0, 200)) : [],
           reformou: Array.isArray(r) ? r.map((x) => String(x).slice(0, 200)) : [],
         })
