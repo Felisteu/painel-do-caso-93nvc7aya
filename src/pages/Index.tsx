@@ -99,10 +99,10 @@ function Bloco({
         ) : (
           <ul className="divide-y">
             {linhas.map((l, i) => (
-              <li key={l.tipo + l.origem + i}>
+              <li key={l.tipo + l.origem + i} className="py-2.5">
                 <button
                   onClick={() => navigate('/caso?cnj=' + l.cnj)}
-                  className="flex w-full flex-col gap-0.5 py-2.5 text-left hover:bg-accent/50"
+                  className="flex w-full flex-col gap-0.5 text-left hover:bg-accent/50"
                 >
                   {/* O conteúdo abaixo é o MESMO do evento no Google Agenda:
                       título = {sigla do executor}-{tipo}-{cliente}; dia = vencimento
@@ -125,6 +125,16 @@ function Bloco({
                     <span className="font-mono text-[11px] text-muted-foreground/80">{l.cnj}</span>
                   )}
                 </button>
+                {l.descricao && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-[11px] text-primary hover:underline">
+                      ver a descrição do evento
+                    </summary>
+                    <pre className="mt-1 whitespace-pre-wrap rounded bg-muted/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
+                      {l.descricao}
+                    </pre>
+                  </details>
+                )}
               </li>
             ))}
           </ul>

@@ -400,9 +400,11 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     ok: true,
     nivel: nivel,
     hoje: iso(hoje),
-    prazos: blocoPrazos.slice(0, 40),
-    audiencias: blocoAud.slice(0, 40),
-    tarefas: tarefas.slice(0, 60),
+    // ⚠ o total é o da JANELA, não o da lista cortada. Antes o cartão
+    // dizia "40" com 43 prazos na janela — número que mente sobre o que existe.
+    prazos: blocoPrazos.slice(0, 200),
+    audiencias: blocoAud.slice(0, 200),
+    tarefas: tarefas.slice(0, 200),
     totais: {
       prazos: blocoPrazos.length,
       audiencias: blocoAud.length,
