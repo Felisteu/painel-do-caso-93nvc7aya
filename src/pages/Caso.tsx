@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import pb from '@/lib/pocketbase/client'
-import { chamar } from '@/lib/painel'
+import { chamar, dataBR, dataHoraBR } from '@/lib/painel'
 
 type Caso = {
   nivel: string
@@ -237,28 +237,24 @@ export default function Caso() {
       tipo: 'Publicação',
       titulo: p.tipo || 'Publicação',
       detalhe: p.status,
-      url: p.url,
     })),
     ...caso.audiencias.map((a) => ({
       data: a.data_hora.slice(0, 10),
       tipo: 'Audiência',
-      titulo: (a.tipo || 'Audiência') + ' · ' + a.data_hora,
+      titulo: (a.tipo || 'Audiência') + ' · ' + dataHoraBR(a.data_hora),
       detalhe: a.modalidade,
-      url: a.url,
     })),
     ...caso.prazos.map((p) => ({
       data: p.vencimento,
       tipo: 'Prazo',
       titulo: 'Prazo: ' + (p.descricao || ''),
       detalhe: p.status,
-      url: p.url,
     })),
     ...caso.anotacoes.map((a) => ({
       data: a.criado.slice(0, 10),
       tipo: 'Anotação',
       titulo: a.tipo,
       detalhe: a.texto.slice(0, 160),
-      url: '',
     })),
   ].sort((a, b) => String(b.data).localeCompare(String(a.data)))
 
@@ -327,8 +323,9 @@ export default function Caso() {
               <>
                 <p className="text-sm font-medium">{proximoPrazo.descricao || 'Prazo'}</p>
                 <p className="text-sm">
-                  vence em <span className="font-semibold">{proximoPrazo.vencimento}</span>
-                  {proximoPrazo.nosso_prazo ? ' · nosso: ' + proximoPrazo.nosso_prazo : ''}
+                  vence em{' '}
+                  <span className="font-semibold">{dataBR(proximoPrazo.vencimento) || '—'}</span>
+                  {proximoPrazo.nosso_prazo ? ' · nosso: ' + dataBR(proximoPrazo.nosso_prazo) : ''}
                 </p>
               </>
             ) : (
@@ -347,7 +344,7 @@ export default function Caso() {
                   {proximaAud.tipo || 'Audiência'}
                   {proximaAud.modalidade ? ' · ' + proximaAud.modalidade : ''}
                 </p>
-                <p className="text-sm font-semibold">{proximaAud.data_hora}</p>
+                <p className="text-sm font-semibold">{dataHoraBR(proximaAud.data_hora)}</p>
                 {proximaAud.endereco && (
                   <p className="text-xs text-muted-foreground">{proximaAud.endereco}</p>
                 )}
@@ -388,7 +385,7 @@ export default function Caso() {
               </p>
               <p>
                 <span className="text-muted-foreground">Distribuição: </span>
-                {caso.processo?.distribuicao || '—'}
+                {dataBR(caso.processo?.distribuicao || '') || '—'}
               </p>
               <p>
                 <span className="text-muted-foreground">Polo do cliente: </span>
@@ -413,7 +410,7 @@ export default function Caso() {
                       <div className="min-w-0">
                         <p className="truncate font-medium">{p.descricao || 'Prazo'}</p>
                         <p className="text-xs text-muted-foreground">
-                          vence {p.vencimento || '—'} · {p.status}
+                          vence {dataBR(p.vencimento) || '—'} · {p.status}
                         </p>
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground">
@@ -440,7 +437,7 @@ export default function Caso() {
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate font-medium">
-                            {a.tipo || 'Audiência'} · {a.data_hora}
+                            {a.tipo || 'Audiência'} · {dataHoraBR(a.data_hora)}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {a.modalidade || 'modalidade não informada'} · {a.status}
@@ -474,7 +471,7 @@ export default function Caso() {
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate font-medium">
-                            {p.tipo || 'Publicação'} · {p.data}
+                            {p.tipo || 'Publicação'} · {dataBR(p.data)}
                           </p>
                           <p className="text-xs text-muted-foreground">{p.status}</p>
                         </div>
@@ -497,7 +494,7 @@ export default function Caso() {
                 <CardTitle className="text-base">Resumo do caso</CardTitle>
                 {caso.resumo && (
                   <span className="text-xs text-muted-foreground">
-                    atualizado {caso.resumo.atualizado_em || '—'}
+                    atualizado {dataHoraBR(caso.resumo.atualizado_em) || '—'}
                     {caso.resumo.atualizado_por ? ' por ' + caso.resumo.atualizado_por : ''}
                   </span>
                 )}
@@ -529,7 +526,7 @@ export default function Caso() {
                     </p>
                     <p>
                       {caso.resumo.proxima_providencia || '—'}
-                      {caso.resumo.proxima_data ? ' · ' + caso.resumo.proxima_data : ''}
+                      {caso.resumo.proxima_data ? ' · ' + dataBR(caso.resumo.proxima_data) : ''}
                     </p>
                   </div>
                 </>
@@ -556,7 +553,7 @@ export default function Caso() {
                               {a.tipo}
                             </Badge>
                             <span className="text-[11px] text-muted-foreground">
-                              {a.autor} · {a.criado}
+                              {a.autor} · {dataHoraBR(a.criado)}
                             </span>
                           </div>
                           <p className="mt-1 text-sm">{a.texto}</p>
@@ -584,8 +581,8 @@ export default function Caso() {
                 <ul className="divide-y text-sm">
                   {linhaDoTempo.map((e, i) => (
                     <li key={i} className="flex gap-3 py-2">
-                      <span className="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {e.data || '—'}
+                      <span className="w-[86px] shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {dataBR(e.data) || '—'}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -595,16 +592,6 @@ export default function Caso() {
                           <span className="truncate font-medium">{e.titulo}</span>
                         </div>
                         {e.detalhe && <p className="text-xs text-muted-foreground">{e.detalhe}</p>}
-                        {e.url && (
-                          <a
-                            href={e.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs text-primary hover:underline"
-                          >
-                            abrir origem <ExternalLink size={10} className="inline" />
-                          </a>
-                        )}
                       </div>
                     </li>
                   ))}
@@ -680,7 +667,7 @@ export default function Caso() {
                       <li key={r.id} className="rounded bg-muted/50 p-2 text-sm">
                         <p>{r.texto}</p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {r.autor} · {r.criado}
+                          {r.autor} · {dataHoraBR(r.criado)}
                         </p>
                       </li>
                     ))}

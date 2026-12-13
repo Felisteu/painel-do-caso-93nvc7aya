@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import pb from '@/lib/pocketbase/client'
-import { chamar } from '@/lib/painel'
+import { chamar, dataHoraBR } from '@/lib/painel'
 
 type Linha = {
   cnj: string
@@ -83,7 +83,7 @@ function Bloco({
                       {l.parte || 'Parte não identificada'}
                     </span>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                      {l.quando}
+                      {dataHoraBR(l.quando)}
                     </span>
                   </div>
                   <span className="text-xs text-muted-foreground">{l.motivo}</span>

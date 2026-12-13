@@ -70,6 +70,25 @@ export async function chamar<T>(
   }
 }
 
+/** TODA data que a tela mostra passa por aqui. O escritório lê dd/mm/aaaa.
+ *  Aceita "2026-12-14", "2026-12-14 12:10", ISO completo com T e Z.
+ *  Devolve '' quando não há data — a tela decide o que escrever no lugar. */
+export function dataBR(iso: string): string {
+  const s = String(iso || '').slice(0, 10)
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return ''
+  return m[3] + '/' + m[2] + '/' + m[1]
+}
+
+/** Data com hora, para audiência e histórico: dd/mm/aaaa às hh:mm. */
+export function dataHoraBR(iso: string): string {
+  const s = String(iso || '')
+  const d = dataBR(s)
+  if (!d) return ''
+  const m = /[T ](\d{2}):(\d{2})/.exec(s)
+  return m ? d + ' às ' + m[1] + ':' + m[2] : d
+}
+
 export function nivelRotulo(nivel: string) {
   if (nivel === 'Admin') return 'Administrador'
   if (nivel === 'Advogado') return 'Advogado'
