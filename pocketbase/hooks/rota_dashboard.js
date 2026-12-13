@@ -60,10 +60,10 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
       hoje: iso(hoje),
       prazos: [],
       audiencias: [],
-      movimentacoes: [],
-      totais: { prazos: 0, audiencias: 0, movimentacoes: 0 },
+      tarefas: [],
+      totais: { prazos: 0, audiencias: 0, tarefas: 0 },
       erro_fonte: { prazos: msg, audiencias: msg, hub: msg },
-      limitacao: {},
+      erro_tarefas: msg,
     })
   }
 
@@ -344,6 +344,5 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
     },
     erro_fonte: erroFonte,
     erro_tarefas: erroTarefas,
-    limitacao: limitacao,
   })
 })
