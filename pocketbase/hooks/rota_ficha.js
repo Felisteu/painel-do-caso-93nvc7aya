@@ -489,7 +489,9 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   for (let q = 0; q < chavesResultado.length; q++) {
     const listaL = blocosDe(chavesResultado[q][0])
     for (let j = 0; j < listaL.length; j++) {
-      const bl = listaL[j] && listaL[j].b
+      // ⚠ blocosDe devolve { bloco, ex } — NÃO { b, ex }. Eu lia `.b` no laço
+      // novo e por isso `resultado_decisoes` vinha sempre vazio (medido 13/12).
+      const bl = listaL[j] && listaL[j].bloco
       if (!bl) continue
       const rp = bl.resultado_por_pedido
       const arr = Array.isArray(rp) ? rp : rp && rp.valor
