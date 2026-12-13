@@ -213,9 +213,13 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
   blocoAud.sort((a, b) => String(a.quando).localeCompare(String(b.quando)))
 
   // publicação: o Hub não guarda as que exigem providência e ainda não geraram
-  // prazo. Devolvemos vazio COM a explicação, nunca um zero mudo.
-  erroFonte.publicacoes =
-    'pelo token do Hub não dá para ver publicação que ainda não gerou prazo — isso só a Central de Publicações sabe'
+  // prazo. Devolvemos vazio COM a explicação, nunca um zero mudo. Isso é
+  // LIMITAÇÃO conhecida, não falha de leitura — vai em campo separado para a
+  // tela não pintar alarme onde não há erro (alarme sempre ligado = alarme ignorado).
+  const limitacao = {
+    publicacoes:
+      'pelo token do Hub só se vê publicação que já gerou prazo. As que exigem providência e ainda não geraram ficam na Central de Publicações',
+  }
 
   return e.json(200, {
     ok: true,
@@ -230,5 +234,6 @@ routerAdd('GET', '/backend/v1/painel/dashboard', (e) => {
       movimentacoes: 0,
     },
     erro_fonte: erroFonte,
+    limitacao: limitacao,
   })
 })

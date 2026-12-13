@@ -23,6 +23,7 @@ type Dashboard = {
   movimentacoes: Linha[]
   totais: { prazos: number; audiencias: number; movimentacoes: number }
   erro_fonte: Record<string, string>
+  limitacao?: Record<string, string>
 }
 
 function Bloco({
@@ -31,6 +32,7 @@ function Bloco({
   linhas,
   vazio,
   erroFonte,
+  limitacaoFonte,
   tom,
 }: {
   titulo: string
@@ -38,6 +40,7 @@ function Bloco({
   linhas: Linha[]
   vazio: string
   erroFonte?: string
+  limitacaoFonte?: string
   tom: 'ambar' | 'marinho' | 'verde'
 }) {
   const navigate = useNavigate()
@@ -69,7 +72,12 @@ function Bloco({
             </p>
           </div>
         ) : linhas.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">{vazio}</p>
+          <div className="py-4 text-center text-sm text-muted-foreground">
+            <p>{vazio}</p>
+            {limitacaoFonte && (
+              <p className="mt-1 text-xs text-muted-foreground/80">{limitacaoFonte}</p>
+            )}
+          </div>
         ) : (
           <ul className="divide-y">
             {linhas.map((l, i) => (
@@ -205,6 +213,7 @@ export default function Dashboard() {
               linhas={dados.movimentacoes}
               vazio="Nenhuma publicação exigindo providência."
               erroFonte={dados.erro_fonte?.publicacoes}
+              limitacaoFonte={dados.limitacao?.publicacoes}
               tom="verde"
             />
           </div>
