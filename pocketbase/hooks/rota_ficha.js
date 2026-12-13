@@ -2,31 +2,26 @@
 //
 // Decisões do André (13/12):
 //  · a ficha mora no PAINEL; a extração mora no ACERVO. Nada duplicado.
-//  · os campos são os 9 da FICHA do Expert Fernando Rolla.
+//  · a ficha serve ao ADVOGADO, não ao resumo.
+//  · o que a ficha precisa mostrar: **obrigação de PAGAR**, **obrigação de
+//    FAZER** (PPP, guias de FGTS/INSS, CTPS, reintegração) e **o resultado das
+//    decisões** (sentença e acórdão). O "tudo de citação" é padrão: fica fora.
 //  · só Admin e Advogado.
 //
 // O QUE ESTA ROTA FAZ: pega o que JÁ FOI EXTRAÍDO no Acervo e monta a ficha.
-// Ela NÃO lê peça, NÃO chama IA, NÃO gasta crédito. Consolidação é aritmética
-// e comparação de data — o que precisa de leitura já foi lido e pago uma vez.
+// Ela NÃO lê peça, NÃO chama IA, NÃO gasta crédito.
 //
 // REGRAS QUE VÊM DO FERNANDO E DO ANDRÉ, GRAVADAS AQUI:
-//  1. Nada entra como fato sem lastro: cada bloco leva `fonte` (id_pje + trecho).
-//     Campo sem fonte vai para `a_verificar` — nunca é inventado.
+//  1. Nada entra como fato sem lastro: cada bloco leva `fonte`.
 //  2. Marcos prescricionais são CALCULADOS, com a conta visível.
-//  3. `pecas_nos_autos` é MEDIDO; ausência é CONFERÊNCIA no PJe, nunca afirmação.
+//  3. `pecas_nos_autos` é MEDIDO; ausência é CONFERÊNCIA no PJe.
 //  4. Se a consolidação nova contradiz a ficha anterior, NÃO sobrescreve.
 //  5. Observações Restritas NUNCA entram.
-//  6. ⚠ 13/12 (André): A NARRATIVA da inicial é dado, não só os campos. Se ela
-//     diz "o contrato se encontra em vigor", não há desligamento, não há TRCT
-//     e não há prescrição a declarar.
-//  7. ⚠ 13/12 (André): a ficha leu N peças — é AMOSTRA. Ausência NÃO se afirma
-//     por essa lista: vira "A CONFERIR NO PJE", com o ID quando citado no texto.
-//  8. ⚠ 13/12 (André): tipo e descrição do PJe são coisas diferentes de
-//     categoria do escritório. A categoria é nossa, não é lista oficial.
+//  6. A NARRATIVA da inicial é dado: contrato em vigor dispensa TRCT e prescrição.
+//  7. A ficha leu N peças — é AMOSTRA. Ausência vira "A CONFERIR NO PJE".
 //
 // GET  /backend/v1/painel/ficha?cnj=...     -> lê a ficha gravada
 // POST /backend/v1/painel/ficha             -> consolida e grava (gravar=true)
-//                                             ou só simula (gravar=false)
 
 routerAdd('GET', '/backend/v1/painel/ficha', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
@@ -78,6 +73,9 @@ routerAdd('GET', '/backend/v1/painel/ficha', (e) => {
         contrato_em_vigor: r.getBool('contrato_em_vigor'),
         contrato_em_vigor_trecho: campoTxt('contrato_em_vigor_trecho'),
         prescricao_aplicavel: !r.getBool('contrato_em_vigor'),
+        obrigacoes_pagar: campoJson('obrigacoes_pagar'),
+        obrigacoes_fazer: campoJson('obrigacoes_fazer'),
+        resultado_decisoes: campoJson('resultado_decisoes'),
         fase_atual: campoTxt('fase_atual'),
         decisoes: campoJson('decisoes'),
         resultado_atual: campoTxt('resultado_atual'),
@@ -117,7 +115,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
         'https://acervo-cr-62511.shrd03.internal.goskip.dev' +
         '/backend/v1/acervo/leitura/pecas?cnj=' +
         encodeURIComponent(cnj) +
-        // texto: dele saem a data de distribuição (carimbo) e a narrativa
         '&texto=1',
       method: 'GET',
       headers: hubTok ? { Authorization: 'Bearer ' + hubTok } : {},
@@ -172,7 +169,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
     return null
   }
-  // reclamante/reclamada vêm como OBJETO ANINHADO: {"nome":{valor,trecho}, "cpf":{}}
   const primeiroAninhado = (chave, campo, sub) => {
     const lista = blocosDe(chave)
     for (let i = 0; i < lista.length; i++) {
@@ -279,7 +275,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     } catch (_) {}
   }
   // DATA DE DISTRIBUIÇÃO — fonte 3: o carimbo "Juntado em:" da própria inicial.
-  // Medido no Cristiano: 20/07/2022 (o Hub estava vazio). Leitura já paga.
   if (!distribuicao) {
     for (let i = 0; i < textos.length; i++) {
       const t = textos[i]
@@ -298,7 +293,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     }
   }
 
-  // ---------- 3-b. A NARRATIVA da inicial (não só os campos) ----------
+  // ---------- 3-b. A NARRATIVA da inicial ----------
   const textoInicial = textos
     .filter((t) => String(t.peca_chave || '') === ini)
     .map((t) => String(t.texto || ''))
@@ -307,17 +302,13 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     /contrato de trabalho [^.]{0,80}(?:se encontra|permanece|est[áa]|continua) em (?:vigor|curso)/i
   const mVigor = rxVigor.exec(textoInicial)
   const contratoEmVigor = !!mVigor
-  const trechoVigor = mVigor ? mVigor[0].slice(0, 220) : ''
+  const trechoVigor = mVigor ? mVigor[0].slice(0, 200) : ''
 
   if (!desligamento && !contratoEmVigor) {
     marcar('data_desligamento', 'não veio na extração da inicial', ini)
   }
   if (!distribuicao) {
-    marcar(
-      'data_distribuicao',
-      'não veio na extração, nem no Hub, nem no carimbo da inicial — sem ela a prescrição não é calculada',
-      ini,
-    )
+    marcar('data_distribuicao', 'não veio na extração, nem no Hub, nem no carimbo da inicial', ini)
   }
 
   const pedidos = todasListas(ini, 'pedidos')
@@ -326,8 +317,6 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   const preliminares = todasListas('contestacao', 'preliminares')
 
   // ---------- 3-c. soma: o ROL FINAL, não o texto todo ----------
-  // A inicial repete os pedidos no corpo e os fecha no rol final. Somando tudo,
-  // o Cristiano dava R$ 156.651,60 contra R$ 121.651,60 de valor da causa.
   const blocosIni = blocosDe(ini)
   let somaPedidos = 0
   let rolFinal = []
@@ -356,6 +345,58 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     somaPedidos = rolFinal.reduce((a, p) => a + p.valor, 0)
     somaFonte = 'soma do texto todo (esta peça não traz rol final com valores)'
     marcar('soma_pedidos', 'soma feita no texto todo: pode repetir pedido — conferir', ini)
+  }
+
+  // ---------- 3-d. OBRIGAÇÕES: o que o André quer na ficha ----------
+  // A ficha não precisa do "tudo de citação" — isso é padrão. O que precisa é
+  // o pedido de condenação em OBRIGAÇÃO DE PAGAR (valor certo) e de FAZER
+  // (alterar PPP, entregar guias de FGTS/INSS, anotar CTPS, reintegrar).
+  const OBRIGACOES_FAZER = [
+    'ppp',
+    'perfil profissiográfico',
+    'guia',
+    'guias',
+    'fgts',
+    'inss',
+    'previdenc',
+    'ctps',
+    'carteira',
+    'anotar',
+    'anotação',
+    'baixa na ctps',
+    'entregar',
+    'emitir',
+    'fornecer',
+    'reintegr',
+    'reintegração',
+    'ofertar emprego',
+    'readmitir',
+    'homologar',
+    'averbação',
+    'averbar',
+    'treinamento',
+    'nr-',
+  ]
+  const ehFazer = (txt) => {
+    const t = String(txt || '').toLowerCase()
+    for (let i = 0; i < OBRIGACOES_FAZER.length; i++) {
+      if (t.indexOf(OBRIGACOES_FAZER[i]) !== -1) return true
+    }
+    return false
+  }
+  const obrigPagar = []
+  const obrigFazer = []
+  const semValor = []
+  for (let i = 0; i < rolFinal.length; i++) {
+    const p = rolFinal[i]
+    const txt = String(p.pedido || '')
+    if (ehFazer(txt)) {
+      obrigFazer.push({ pedido: txt.slice(0, 300), valor: p.valor, id_pje: p.id_pje })
+    } else if (typeof p.valor === 'number') {
+      obrigPagar.push({ pedido: txt.slice(0, 300), valor: p.valor, id_pje: p.id_pje })
+    } else {
+      semValor.push({ pedido: txt.slice(0, 300), id_pje: p.id_pje })
+    }
   }
 
   // ---------- 4. marcos prescricionais ----------
@@ -394,11 +435,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
             ' Bienal: 2 anos contados do desligamento (' + br(iso(dx)) + ') → ' + br(bien) + '.'
         }
       } else {
-        marcar(
-          'prescricao_bienal',
-          'sem data de desligamento não há bienal — não foi estimada',
-          ini,
-        )
+        marcar('prescricao_bienal', 'sem data de desligamento não há bienal', ini)
       }
     }
   } else {
@@ -437,6 +474,52 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   else if (temSentenca) fase = 'Primeira instância — sentença'
   else if (pedidos.length) fase = 'Inicial distribuída — sem sentença extraída'
   if (!fase) marcar('fase_atual', 'não foi possível identificar a fase pelas peças extraídas', '')
+
+  // ---------- 4-b. RESULTADO DAS DECISÕES (pedido do André) ----------
+  // A ficha tem de dizer o que a sentença e o acórdão DECIDIRAM, pedido por
+  // pedido. É o que o advogado consulta — não a citação.
+  const resultadoDecisoes = []
+  for (let i = 0; i < decisoes.length; i++) {
+    const d = decisoes[i]
+    if (d.tipo !== 'Sentença' && d.tipo !== 'Acórdão do RO') continue
+    const chavePeca =
+      d.tipo === 'Sentença' ? 'sentenca' : d.tipo === 'Acórdão do RO' ? 'acordao_ro' : ''
+    if (!chavePeca) continue
+    const blocosD = blocosDe(chavePeca)
+    for (let j = 0; j < blocosD.length; j++) {
+      const bl = blocosD[j].b
+      const rp = bl.resultado_por_pedido
+      const arr = Array.isArray(rp) ? rp : rp && rp.valor
+      if (Array.isArray(arr) && arr.length) {
+        const itens = []
+        for (let k = 0; k < arr.length; k++) {
+          const it = arr[k] && arr[k].valor !== undefined ? arr[k].valor : arr[k]
+          if (!it || typeof it !== 'object') continue
+          const nome = String(it.pedido || '').slice(0, 140)
+          if (!nome) continue
+          itens.push({
+            pedido: nome,
+            resultado: String(it.deferido_ou_indeferido || '').slice(0, 30),
+          })
+        }
+        if (itens.length) {
+          resultadoDecisoes.push({ decisao: d.tipo, id_pje: d.id_pje, itens: itens })
+        }
+      }
+      const mant = bl.o_que_foi_mantido
+      const ref = bl.o_que_foi_reformado
+      const m = mant && mant.valor !== undefined ? mant.valor : mant
+      const r = ref && ref.valor !== undefined ? ref.valor : ref
+      if ((Array.isArray(m) && m.length) || (Array.isArray(r) && r.length)) {
+        resultadoDecisoes.push({
+          decisao: d.tipo,
+          id_pje: d.id_pje,
+          manteve: Array.isArray(m) ? m.map((x) => String(x).slice(0, 200)) : [],
+          reformou: Array.isArray(r) ? r.map((x) => String(x).slice(0, 200)) : [],
+        })
+      }
+    }
+  }
 
   // ---------- 6. documentos: medido × inferido, SEPARADOS ----------
   const pecasNosAutos = []
@@ -559,6 +642,10 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     prescricao_aplicavel: !contratoEmVigor,
     pecas_nos_autos: pecasNosAutos,
     ausencia_suspeita: ausenciaSuspeita,
+    obrigacoes_pagar: obrigPagar,
+    obrigacoes_fazer: obrigFazer,
+    pedidos_sem_valor: semValor,
+    resultado_decisoes: resultadoDecisoes,
     fase_atual: fase,
     decisoes: decisoes,
     fontes: fontes,
@@ -618,10 +705,11 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     rec.set('prescricao_observacao', String(ficha.prescricao_observacao).slice(0, 2000))
     rec.set('pecas_nos_autos', ficha.pecas_nos_autos)
     rec.set('ausencia_suspeita', ficha.ausencia_suspeita)
-    // ⚠ gravar o que a NARRATIVA disse: calculado e não gravado desaparece
-    // no primeiro recarregamento (foi o que fez a tela mostrar A VERIFICAR)
     rec.set('contrato_em_vigor', contratoEmVigor)
     rec.set('contrato_em_vigor_trecho', String(trechoVigor).slice(0, 500))
+    rec.set('obrigacoes_pagar', obrigPagar)
+    rec.set('obrigacoes_fazer', obrigFazer)
+    rec.set('resultado_decisoes', resultadoDecisoes)
     rec.set('fase_atual', String(ficha.fase_atual).slice(0, 200))
     rec.set('decisoes', ficha.decisoes)
     rec.set('fontes', ficha.fontes)
