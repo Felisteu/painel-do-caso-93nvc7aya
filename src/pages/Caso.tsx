@@ -588,7 +588,14 @@ export default function Caso() {
                     <Linha rotulo="Função">{ficha.funcao || <AVerificar />}</Linha>
                     <Linha rotulo="Admissão">{dataBR(ficha.data_admissao) || <AVerificar />}</Linha>
                     <Linha rotulo="Desligamento">
-                      {dataBR(ficha.data_desligamento) || <AVerificar />}
+                      {dataBR(ficha.data_desligamento) ||
+                        (ficha.contrato_em_vigor ? (
+                          <span className="text-muted-foreground">
+                            não houve — contrato em vigor
+                          </span>
+                        ) : (
+                          <AVerificar />
+                        ))}
                       {ficha.tipo_desligamento ? ' · ' + ficha.tipo_desligamento : ''}
                     </Linha>
                     <Linha rotulo="Salário">
