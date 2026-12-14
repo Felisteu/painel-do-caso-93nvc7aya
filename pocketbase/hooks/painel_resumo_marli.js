@@ -1,44 +1,32 @@
-// painel_resumo_marli.js — LEITURA DO RESUMO PELA MARLI (13/12/2026)
+// painel_resumo_marli.js — LEITURA DO RESUMO PELA MARLI (13-14/12/2026)
 //
-// Decisão do André:
-//  · o resumo fica no Painel do Caso, salvo no Menu do Processo;
-//  · ele vai para o Meu Processo, mas o CLIENTE NUNCA LÊ;
-//  · quem lê para o cliente é a **Marli**, a agente do chat.
+// Decisão do André: o resumo fica no Painel; o CLIENTE NUNCA LÊ; quem lê para o
+// cliente é a Marli. Esta rota é a única porta.
 //
-// Esta rota é a única porta por onde a Marli busca o resumo. Ela exige o token
-// de SERVIÇO do Hub (o mesmo que a Marli já usa para falar com o Hub), então
-// não precisa de segredo novo e não abre o resumo para o cliente.
+// ⚠ 14/12 — FECHAMENTO DE ACESSO (autorização do André):
+//   · antes, qualquer token que o Hub confirmasse abria QUALQUER CNJ. Como todo
+//     cliente do portal tem token do Hub, ele trocava o número na URL e via o
+//     resumo de outro processo.
+//   · agora são DOIS caminhos e só esses:
+//       (a) sessão INTERNA do app, nível Admin ou Advogado;
+//       (b) serviço com `cliente_id` EXPLÍCITO, e o VÍNCULO daquele cliente
+//           com aquele CNJ é conferido no Hub antes de entregar.
+//   · serviço sem `cliente_id` → 403. Vínculo não confirmado → 403.
+//   · falha ao conferir → 403. Falha fechada: nunca entrega na dúvida.
 //
-// REGRAS GRAVADAS AQUI (pedido do André, 13/12):
-//   · só devolve resumo com `liberado_marli = true` — liberação é ato humano;
-//   · `sigiloso = true` nunca sai;
-//   · devolve o histórico completo: a Marli começa pelo status curto e vai
-//     detalhando conforme a pergunta, como ele pediu.
+// GET /backend/v1/painel/resumo/marli?cnj=...&cliente_id=...
 //
-// GET /backend/v1/painel/resumo/marli?cnj=...
-// Header: Authorization: Bearer <token de serviço do Hub>
-
+// REGRA JSVM: toda a lógica INLINE no callback. Função declarada fora do
+// callback não é vista pelo pool que executa o handler — já me custou caro.
 routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
   const h = String(e.request.header.get('Authorization') || '').trim()
   const tok = h.indexOf('Bearer ') === 0 ? h.slice(7).trim() : h
   if (!tok) return e.json(401, { erro: 'sem credencial' })
 
-  // ⚠ QUEM PODE LER (corrigido 14/12 — autorização do André)
-  //
-  // Antes: bastava um token de serviço do Hub válido. Como o Meu Processo usa
-  // essa mesma credencial para falar com o Painel, o portal podia pedir
-  // QUALQUER CNJ e receber o resumo. Trocando o número na URL, o cliente via
-  // o resumo de outro processo.
-  //
-  // Agora são DOIS caminhos, e só esses:
-  //   (a) SESSÃO INTERNA do app (e.auth) com nível Admin ou Advogado — é o
-  //       advogado consultando pelo Painel;
-  //   (b) CHAMADA DE SERVIÇO com `cliente_id` EXPLÍCITO, e o vínculo daquele
-  //       cliente com aquele CNJ é conferido no Hub antes de entregar.
-  // Token de serviço sozinho NÃO abre nada: sem `cliente_id` com vínculo, 403.
   const q0 = e.request.url.query()
   const clienteId = String(q0.get('cliente_id') || '').replace(/[^a-zA-Z0-9]/g, '')
 
+  // ---------- (a) sessão interna ----------
   let interno = false
   if (e.auth && e.auth.id) {
     const nivel = String(e.auth.getString('nivel') || '')
@@ -46,15 +34,16 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
     if (!interno) return e.json(403, { erro: 'sem permissão para ler o resumo' })
   }
 
+  // ---------- (b) credencial de serviço ----------
+  const HUB = String(
+    $secrets.get('PAINEL_HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
+  )
+    .trim()
+    .replace(/\/+$/, '')
+
   let credencialServico = false
   if (!interno) {
     try {
-      const HUB = String(
-        $secrets.get('PAINEL_HUB_URL') ||
-          'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
-      )
-        .trim()
-        .replace(/\/+$/, '')
       const r = $http.send({
         url: HUB + '/api/collections/users/auth-refresh',
         method: 'POST',
@@ -67,7 +56,6 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
     } catch (_) {}
   }
   if (!interno && !credencialServico) return e.json(401, { erro: 'credencial inválida' })
-  // serviço só passa com cliente_id — é o que amarra a entrega ao vínculo
   if (!interno && !clienteId) {
     return e.json(403, {
       erro: 'cliente_id obrigatório',
@@ -75,69 +63,76 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
     })
   }
 
-  const cnj = String(e.request.url.query().get('cnj') || '').replace(/[^0-9]/g, '')
+  const cnj = String(q0.get('cnj') || '').replace(/[^0-9]/g, '')
   if (cnj.length !== 20) return e.json(400, { erro: 'cnj inválido' })
 
-  // ⚠ VÍNCULO: quando quem pede é o CLIENTE (serviço + cliente_id), o CNJ
-  // tem de pertencer a ele. É a proteção do link direto: trocar o número na
-  // URL deixa de adiantar. Não se confia no CNJ que veio: confere no Hub.
+  // ---------- VÍNCULO (inline, falha fechada) ----------
   if (!interno && clienteId) {
+    const HV = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }
     let vinculado = false
-    let motivoVinculo = ''
+
+    // 1. vínculos deste cliente
+    let vs = []
     try {
-      const HUB_V = String(
-        $secrets.get('PAINEL_HUB_URL') ||
-          'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
-      )
-        .trim()
-        .replace(/\/+$/, '')
       const rv = $http.send({
         url:
-          HUB_V +
-          '/backend/v1/painel/vinculo?cliente_id=' +
-          encodeURIComponent(clienteId) +
-          '&cnj=' +
-          encodeURIComponent(cnj),
+          HUB +
+          '/api/collections/processo_clientes/records?perPage=200&fields=processo_id&filter=' +
+          encodeURIComponent('cliente_id="' + clienteId + '"'),
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+        headers: HV,
         timeout: 20,
       })
-      $app
-        .logger()
-        .warn(
-          '[marli] conferencia de vinculo',
-          'status',
-          String(rv.statusCode),
-          'corpo',
-          String(JSON.stringify(rv.json || {})).slice(0, 200),
-        )
-      if (rv.statusCode === 200 && rv.json) {
-        vinculado = rv.json.vinculado === true
-        motivoVinculo = String(rv.json.motivo || '')
-      } else {
-        // falha ao conferir = NÃO entrega. Falha fechada.
-        return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
+      if (rv.statusCode !== 200 || !rv.json) {
+        $app.logger().warn('[marli] vinculo: falha ao ler vinculos status=' + rv.statusCode)
+        return e.json(403, { erro: 'processo não vinculado a este cliente' })
       }
+      vs = rv.json.items || []
     } catch (err) {
-      $app.logger().warn('[marli] conferencia falhou: ' + String(err).slice(0, 200))
-      return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
+      $app.logger().warn('[marli] vinculo falhou: ' + String(err).slice(0, 180))
+      return e.json(403, { erro: 'processo não vinculado a este cliente' })
     }
+
+    // 2. o CNJ está entre os processos dele?
+    if (vs.length) {
+      const ids = []
+      for (let i = 0; i < vs.length; i++) {
+        const pid = String(vs[i].processo_id || '')
+        if (pid) ids.push('id="' + pid + '"')
+      }
+      if (ids.length) {
+        try {
+          const rp = $http.send({
+            url:
+              HUB +
+              '/api/collections/processos/records?perPage=200&fields=numero_processo&filter=' +
+              encodeURIComponent(ids.join(' || ')),
+            method: 'GET',
+            headers: HV,
+            timeout: 20,
+          })
+          if (rp.statusCode !== 200 || !rp.json) {
+            $app.logger().warn('[marli] vinculo: falha ao ler processos status=' + rp.statusCode)
+            return e.json(403, { erro: 'processo não vinculado a este cliente' })
+          }
+          const ps = rp.json.items || []
+          for (let i = 0; i < ps.length; i++) {
+            if (String(ps[i].numero_processo || '').replace(/[^0-9]/g, '') === cnj) vinculado = true
+          }
+        } catch (err) {
+          $app.logger().warn('[marli] vinculo processos falhou: ' + String(err).slice(0, 180))
+          return e.json(403, { erro: 'processo não vinculado a este cliente' })
+        }
+      }
+    }
+
     if (!vinculado) {
-      $app
-        .logger()
-        .warn(
-          '[marli] CNJ não vinculado ao cliente',
-          'cliente',
-          clienteId,
-          'cnj',
-          cnj,
-          'motivo',
-          motivoVinculo,
-        )
+      $app.logger().warn('[marli] CNJ NAO vinculado ao cliente', 'cliente', clienteId, 'cnj', cnj)
       return e.json(403, { erro: 'processo não vinculado a este cliente' })
     }
   }
 
+  // ---------- o resumo ----------
   try {
     const recs = $app.findRecordsByFilter('painel_resumos', 'cnj = {:c}', '', 1, 0, { c: cnj })
     if (!recs.length) {
@@ -146,7 +141,6 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
         cnj: cnj,
         disponivel: false,
         motivo: 'sem_resumo',
-        // a Marli NÃO deve inventar: sem resumo ela escala para a equipe
         instrucao: 'Sem resumo deste processo. Não responda sobre o caso; encaminhe à equipe.',
       })
     }
@@ -180,8 +174,6 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
       }
     }
 
-    console.log('[marli] resumo servido cnj=' + cnj + ' versao=' + r.getInt('versao'))
-
     return e.json(200, {
       ok: true,
       cnj: cnj,
@@ -196,8 +188,7 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
       proxima_providencia: r.getString('proxima_providencia'),
       proximos_passos: j('proximos_passos'),
       resumo_conversa: r.getString('resumo_conversa'),
-      // NÃO devolve: valor de causa, pedidos com valor, honorários, fontes
-      // internas. A Marli não fala de valores (regra do André, 13/12).
+      // NÃO devolve valor de causa, pedidos com valor nem honorários.
     })
   } catch (err) {
     return e.json(500, { erro: 'falha ao ler o resumo', detalhe: String(err) })
