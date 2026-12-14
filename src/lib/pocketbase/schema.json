@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T01:05:31.236Z",
+  "generatedAt": "2026-12-14T01:51:16.214Z",
   "collections": [
     {
       "name": "users",
@@ -64,10 +64,10 @@
       "name": "painel_resumos",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
-        "update": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
         "delete": "@request.auth.nivel = 'Admin'"
       },
       "fields": [
@@ -231,9 +231,9 @@
       "name": "painel_anotacoes",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != '' && (@request.auth.nivel = 'Admin' || @request.auth.nivel = 'Advogado')",
+        "list": null,
+        "view": null,
+        "create": null,
         "update": null,
         "delete": "@request.auth.nivel = 'Admin'"
       },
@@ -302,10 +302,10 @@
       "name": "painel_restrito",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.nivel = 'Admin'",
-        "view": "@request.auth.nivel = 'Admin'",
-        "create": "@request.auth.nivel = 'Admin'",
-        "update": "@request.auth.nivel = 'Admin'",
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
         "delete": "@request.auth.nivel = 'Admin'"
       },
       "fields": [
@@ -361,10 +361,10 @@
       "name": "painel_linha_tempo",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
         "delete": "@request.auth.nivel = 'Admin'"
       },
       "fields": [
@@ -466,10 +466,10 @@
       "name": "painel_ficha",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\"",
-        "view": "@request.auth.id != \"\"",
-        "create": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
-        "update": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
         "delete": "@request.auth.nivel = \"Admin\""
       },
       "fields": [
@@ -729,10 +729,10 @@
       "name": "painel_publicacao",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\"",
-        "view": "@request.auth.id != \"\"",
-        "create": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
-        "update": "@request.auth.id != \"\" && (@request.auth.nivel = \"Admin\" || @request.auth.nivel = \"Advogado\")",
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
         "delete": "@request.auth.nivel = \"Admin\""
       },
       "fields": [

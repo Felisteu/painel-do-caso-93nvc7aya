@@ -11,37 +11,24 @@
 // DELETE? -> não há rota de apagar: revogar é liberar vazio (mantém o rastro)
 
 routerAdd('GET', '/backend/v1/painel/publicacao', (e) => {
-  // Quem lê: o Meu Processo (por token do Hub do usuário) ou o Painel.
-  let autorizado = false
-  const h = String(e.request.header.get('Authorization') || '').trim()
-  const tok = h.indexOf('Bearer ') === 0 ? h.slice(7).trim() : h
-  if (e.auth && e.auth.id) autorizado = true
-  else if (tok) {
-    try {
-      if ($app.findAuthRecordByToken(tok)) autorizado = true
-    } catch (_) {}
+  // ⚠ CORRIGIDO 14/12 (autorização do André): esta rota é INTERNA.
+  //
+  // Antes aceitava token do Hub como identidade — e todo cliente do portal tem
+  // token do Hub —, e também não olhava o nível. Resultado: qualquer conta
+  // logada (inclusive cliente) podia ler o que estivesse liberado de QUALQUER
+  // CNJ, trocando o número na URL.
+  //
+  // Agora: só sessão LOCAL do app, com nível Admin ou Advogado. O cliente não
+  // chama esta rota — o portal recebe o conteúdo pela rota da Marli, que
+  // confere o vínculo do CNJ com o cliente.
+  if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
+  const nivelInterno = String(e.auth.getString('nivel') || '')
+  if (nivelInterno !== 'Admin' && nivelInterno !== 'Advogado') {
+    return e.json(403, { erro: 'sem permissão para ler o conteúdo liberado' })
   }
-  if (!autorizado && tok) {
-    try {
-      const HUB = String(
-        $secrets.get('HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
-      )
-        .trim()
-        .replace(/\/+$/, '')
-      const r = $http.send({
-        url: HUB + '/api/collections/users/auth-refresh',
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
-        body: JSON.stringify({}),
-        timeout: 15,
-      })
-      if (r.statusCode === 200 && r.json && r.json.record && r.json.record.id) autorizado = true
-    } catch (_) {}
-  }
-  if (!autorizado) return e.json(401, { erro: 'não autenticado' })
 
-  const cnj = String(e.request.url.query().get('cnj') || '').trim()
-  if (!cnj) return e.json(400, { erro: 'cnj obrigatório' })
+  const cnj = String(e.request.url.query().get('cnj') || '').replace(/[^0-9]/g, '')
+  if (cnj.length !== 20) return e.json(400, { erro: 'cnj inválido' })
 
   try {
     const recs = $app.findRecordsByFilter(

@@ -23,13 +23,35 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
   const tok = h.indexOf('Bearer ') === 0 ? h.slice(7).trim() : h
   if (!tok) return e.json(401, { erro: 'sem credencial' })
 
-  // quem pode: sessão local (advogado testando) ou token de serviço do Hub
-  let autorizado = false
-  if (e.auth && e.auth.id) autorizado = true
-  if (!autorizado) {
+  // ⚠ QUEM PODE LER (corrigido 14/12 — autorização do André)
+  //
+  // Antes: bastava um token de serviço do Hub válido. Como o Meu Processo usa
+  // essa mesma credencial para falar com o Painel, o portal podia pedir
+  // QUALQUER CNJ e receber o resumo. Trocando o número na URL, o cliente via
+  // o resumo de outro processo.
+  //
+  // Agora são DOIS caminhos, e só esses:
+  //   (a) SESSÃO INTERNA do app (e.auth) com nível Admin ou Advogado — é o
+  //       advogado consultando pelo Painel;
+  //   (b) CHAMADA DE SERVIÇO com `cliente_id` EXPLÍCITO, e o vínculo daquele
+  //       cliente com aquele CNJ é conferido no Hub antes de entregar.
+  // Token de serviço sozinho NÃO abre nada: sem `cliente_id` com vínculo, 403.
+  const q0 = e.request.url.query()
+  const clienteId = String(q0.get('cliente_id') || '').replace(/[^a-zA-Z0-9]/g, '')
+
+  let interno = false
+  if (e.auth && e.auth.id) {
+    const nivel = String(e.auth.getString('nivel') || '')
+    interno = nivel === 'Admin' || nivel === 'Advogado'
+    if (!interno) return e.json(403, { erro: 'sem permissão para ler o resumo' })
+  }
+
+  let credencialServico = false
+  if (!interno) {
     try {
       const HUB = String(
-        $secrets.get('HUB_URL') || 'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
+        $secrets.get('PAINEL_HUB_URL') ||
+          'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
       )
         .trim()
         .replace(/\/+$/, '')
@@ -38,15 +60,73 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
         body: JSON.stringify({}),
-        timeout: 15,
+        timeout: 12,
       })
-      if (r.statusCode === 200 && r.json && r.json.record && r.json.record.id) autorizado = true
+      if (r.statusCode === 200 && r.json && r.json.record && r.json.record.id)
+        credencialServico = true
     } catch (_) {}
   }
-  if (!autorizado) return e.json(401, { erro: 'credencial inválida' })
+  if (!interno && !credencialServico) return e.json(401, { erro: 'credencial inválida' })
+  // serviço só passa com cliente_id — é o que amarra a entrega ao vínculo
+  if (!interno && !clienteId) {
+    return e.json(403, {
+      erro: 'cliente_id obrigatório',
+      detalhe: 'sem cliente_id não há como conferir se o CNJ é do cliente',
+    })
+  }
 
   const cnj = String(e.request.url.query().get('cnj') || '').replace(/[^0-9]/g, '')
   if (cnj.length !== 20) return e.json(400, { erro: 'cnj inválido' })
+
+  // ⚠ VÍNCULO: quando quem pede é o CLIENTE (serviço + cliente_id), o CNJ
+  // tem de pertencer a ele. É a proteção do link direto: trocar o número na
+  // URL deixa de adiantar. Não se confia no CNJ que veio: confere no Hub.
+  if (!interno && clienteId) {
+    let vinculado = false
+    let motivoVinculo = ''
+    try {
+      const HUB_V = String(
+        $secrets.get('PAINEL_HUB_URL') ||
+          'https://hub-de-cadastros-1f843.shrd03-1.internal.goskip.dev',
+      )
+        .trim()
+        .replace(/\/+$/, '')
+      const rv = $http.send({
+        url:
+          HUB_V +
+          '/backend/v1/painel/vinculo?cliente_id=' +
+          encodeURIComponent(clienteId) +
+          '&cnj=' +
+          encodeURIComponent(cnj),
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
+        timeout: 20,
+      })
+      if (rv.statusCode === 200 && rv.json) {
+        vinculado = rv.json.vinculado === true
+        motivoVinculo = String(rv.json.motivo || '')
+      } else {
+        // falha ao conferir = NÃO entrega. Falha fechada.
+        return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
+      }
+    } catch (_) {
+      return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
+    }
+    if (!vinculado) {
+      $app
+        .logger()
+        .warn(
+          '[marli] CNJ não vinculado ao cliente',
+          'cliente',
+          clienteId,
+          'cnj',
+          cnj,
+          'motivo',
+          motivoVinculo,
+        )
+      return e.json(403, { erro: 'processo não vinculado a este cliente' })
+    }
+  }
 
   try {
     const recs = $app.findRecordsByFilter('painel_resumos', 'cnj = {:c}', '', 1, 0, { c: cnj })
