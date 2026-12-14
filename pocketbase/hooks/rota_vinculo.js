@@ -41,26 +41,12 @@ routerAdd('GET', '/backend/v1/painel/vinculo', (e) => {
     .trim()
     .replace(/\/+$/, '')
 
-  // ---- 1. a credencial vale? confirma no Hub e guarda o token renovado ----
-  let hubTok = ''
-  try {
-    const a = $http.send({
-      url: HUB + '/api/collections/users/auth-refresh',
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
-      body: JSON.stringify({}),
-      timeout: 15,
-    })
-    if (a.statusCode === 200 && a.json && a.json.record && a.json.record.id) {
-      hubTok = String(a.json.token || tok)
-    } else {
-      return e.json(401, { ok: false, erro: 'credencial inválida no Hub' })
-    }
-  } catch (err) {
-    return e.json(503, { ok: false, erro: 'Hub indisponível' })
-  }
-
-  const H = { Authorization: 'Bearer ' + hubTok, 'Content-Type': 'application/json' }
+  // ---- 1. usa a credencial do chamador DIRETO no Hub ----
+  // ⚠ Não renovo o token aqui (auth-refresh a cada chamada levava 15-40s e
+  // estourava o timeout de quem estava esperando; medido em 14/12). O Hub
+  // valida o token em cada requisição: se for inválido, ele responde 401 e eu
+  // traduzo. Uma requisição em vez de três.
+  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }
 
   // ---- 2. vínculos deste cliente ----
   let vinculos = []
