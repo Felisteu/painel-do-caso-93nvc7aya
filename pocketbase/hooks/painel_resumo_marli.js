@@ -102,6 +102,15 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok },
         timeout: 20,
       })
+      $app
+        .logger()
+        .warn(
+          '[marli] conferencia de vinculo',
+          'status',
+          String(rv.statusCode),
+          'corpo',
+          String(JSON.stringify(rv.json || {})).slice(0, 200),
+        )
       if (rv.statusCode === 200 && rv.json) {
         vinculado = rv.json.vinculado === true
         motivoVinculo = String(rv.json.motivo || '')
@@ -109,7 +118,8 @@ routerAdd('GET', '/backend/v1/painel/resumo/marli', (e) => {
         // falha ao conferir = NÃO entrega. Falha fechada.
         return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
       }
-    } catch (_) {
+    } catch (err) {
+      $app.logger().warn('[marli] conferencia falhou: ' + String(err).slice(0, 200))
       return e.json(503, { erro: 'não consegui conferir o vínculo do processo' })
     }
     if (!vinculado) {
