@@ -298,8 +298,14 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       // dd/mm/aaaa (o André exige dd/mm/aaaa em tudo, inclusive em texto).
       const brTexto = (t) =>
         String(t)
-          .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, a, m, dd) => dd + '/' + m + '/' + a)
+          // tira marcação de markdown do texto extraído ("## ENCERRADA A
+          // INSTRUÇÃO" virava passo de resumo lido pelo cliente)
+          .replace(/^\s*#{1,6}\s*/gm, '')
+          .replace(/\*\*/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
           .replace(/(\d{4})-(\d{2})-(\d{2})T[\d:]+/g, (_, a, m, dd) => dd + '/' + m + '/' + a)
+          .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, a, m, dd) => dd + '/' + m + '/' + a)
       const rotulo =
         chavesAta[k] === 'ata_audiencia_inicial' ? 'Audiência inicial' : 'Audiência de instrução'
       const detalhe = (oque ? brTexto(oque) : '') || (enc ? brTexto(enc) : '')
