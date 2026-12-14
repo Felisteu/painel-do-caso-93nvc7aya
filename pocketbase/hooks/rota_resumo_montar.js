@@ -216,30 +216,29 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
 
   // ACÓRDÃO: um bloco por acórdão; o que importa é o resultado.
+  // ⚠ CORRIGIDO 13/12: o extrator devolve VÁRIOS blocos da mesma decisão
+  // (um por peça de acórdão, com textos diferentes do mesmo julgamento) e eu
+  // emitia um passo para cada — o cliente via o mesmo julgamento 3 vezes
+  // ("manteve: Sentença confirmada" / "Sentença mantida" / "Nada a reformar").
+  // Regra: o julgamento da 2ª instância é UM fato, não N. Também não transcrevo
+  // o texto: o resumo diz o que aconteceu, a ficha diz o detalhe.
   const acordaos = blocosDe('acordao_ro')
-  const acordaoVisto = {}
-  for (let i = 0; i < acordaos.length; i++) {
-    const bl = acordaos[i].b
-    const m = val(bl.o_que_foi_mantido)
-    const r = val(bl.o_que_foi_reformado)
-    const rel = String(val(bl.relator) || '')
-    const chave = (rel || '') + '|' + (Array.isArray(m) ? m.join(',') : String(m)).slice(0, 60)
-    if (acordaoVisto[chave]) continue
-    acordaoVisto[chave] = true
-    const partes = []
-    if (r && (Array.isArray(r) ? r.length : String(r).trim())) {
-      partes.push('reformou: ' + (Array.isArray(r) ? r.join('; ') : String(r)).slice(0, 180))
+  if (acordaos.length) {
+    let reformou = 0
+    let manteve = 0
+    for (let i = 0; i < acordaos.length; i++) {
+      const bl = acordaos[i].b
+      const r = val(bl.o_que_foi_reformado)
+      const m = val(bl.o_que_foi_mantido)
+      if (r && (Array.isArray(r) ? r.length : String(r).trim())) reformou++
+      if (m && (Array.isArray(m) ? m.length : String(m).trim())) manteve++
     }
-    if (m && (Array.isArray(m) ? m.length : String(m).trim())) {
-      partes.push('manteve: ' + (Array.isArray(m) ? m.join('; ') : String(m)).slice(0, 180))
-    }
-    passos.push({
-      data: '',
-      fato:
-        'Julgamento do recurso ordinário (2ª instância)' +
-        (partes.length ? ' — ' + partes.join(' | ') : ''),
-      id_pje: acordaos[i].ex.id_pje,
-    })
+    let fato = 'Julgamento do recurso ordinário (2ª instância)'
+    if (reformou && !manteve) fato += ' — a decisão foi reformada em parte'
+    else if (reformou && manteve)
+      fato += ' — a decisão foi parcialmente mantida e parcialmente reformada'
+    else fato += ' — a sentença foi mantida'
+    passos.push({ data: '', fato: fato, id_pje: acordaos[0].ex.id_pje })
   }
 
   // DESPACHO DE ADMISSIBILIDADE
