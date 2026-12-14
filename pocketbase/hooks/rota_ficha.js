@@ -351,6 +351,53 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   // A ficha não precisa do "tudo de citação" — isso é padrão. O que precisa é
   // o pedido de condenação em OBRIGAÇÃO DE PAGAR (valor certo) e de FAZER
   // (alterar PPP, entregar guias de FGTS/INSS, anotar CTPS, reintegrar).
+  // ⚠ PEDIDO PADRÃO × PEDIDO DE MÉRITO (André, 14/12 22:04)
+  //
+  // Correção dele, com os 5 exemplos do Cristiano:
+  //   "os seguintes pedidos são padrões e não devem aparecer, porque senão é
+  //    só encher a tela com coisas mais"
+  //
+  // Pedido PADRÃO é o que todo mundo pede em toda inicial — não é pretensão
+  // contra a reclamada e não vira condenação de mérito:
+  //   · justiça gratuita, intangibilidade dos créditos, suspensão de honorários
+  //   · liquidação
+  //   · citação da reclamada para responder sob pena de revelia
+  //   · intimação da reclamada para juntar documentos
+  //   · observância de OJ/IN e juros de mora
+  //   · declaração de inconstitucionalidade de índice
+  //
+  // REGRA: se está nesta lista, NÃO aparece como pedido do cliente. Ele não
+  // vai entender "intangibilidade de créditos até 50 salários-mínimos", e a
+  // ficha é para o advogado ler rápido — não para encher a tela.
+  const ehPedidoPadrao = (txt) => {
+    const t = String(txt || '').toLowerCase()
+    const padroes = [
+      /justi[çc]a gratuita/,
+      /justi[çc]a gr[áa]tis/,
+      /intangibilidade dos cr[ée]ditos/,
+      /suspens[ãa]o dos honor[áa]rios advocat[íi]cios/,
+      /^liquida[çc][ãa]o$/,
+      /liquida[çc][ãa]o de senten[çc]a/,
+      /cita[çc][ãa]o d[ao] reclamad[ao] para responder/,
+      /sob pena de revelia/,
+      /intima[çc][ãa]o d[ao] reclamad[ao] para apresentar/,
+      /prova documental pr[ée]-?constitu[íi]da/,
+      /oj\s*400/,
+      /observ[âa]ncia d[ao] (?:oj|in|s[úu]mula)/,
+      /juros de mora a 1% ao m[êe]s/,
+      /pro rata die/,
+      /declara[çc][ãa]o de inconstitucionalidade/,
+      /inconstitucionalidade d[oa] art/,
+      /ipca-?e/,
+      /corre[çc][ãa]o monet[áa]ria/,
+      /custas processuais/,
+      /expedi[çc][ãa]o de (?:alvar[áa]|of[íi]cio)/,
+      /arquivamento d[oa]s?\s+autos/,
+    ]
+    for (let i = 0; i < padroes.length; i++) if (padroes[i].test(t)) return true
+    return false
+  }
+
   const OBRIGACOES_FAZER = [
     'ppp',
     'perfil profissiográfico',
@@ -387,9 +434,24 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
   const obrigPagar = []
   const obrigFazer = []
   const semValor = []
+  // pedidos PADRÃO: ficam fora do que o cliente/advogado lê rápido.
+  // Guardados à parte (`pedidos_padrao`) só para não sumir a informação.
+  const pedidosPadrao = []
+  const ehHonorario = (txt) => /honor[áa]rios advocat[íi]cios/.test(String(txt || '').toLowerCase())
+  const honorarios = []
   for (let i = 0; i < rolFinal.length; i++) {
     const p = rolFinal[i]
     const txt = String(p.pedido || '')
+    if (ehPedidoPadrao(txt)) {
+      pedidosPadrao.push({ pedido: txt.slice(0, 300), id_pje: p.id_pje })
+      continue
+    }
+    // honorários de sucumbência são consequência da condenação, não pedido
+    // do cliente: saem do bloco de obrigação de pagar e vão para `honorarios`.
+    if (ehHonorario(txt)) {
+      honorarios.push({ pedido: txt.slice(0, 300), valor: p.valor, id_pje: p.id_pje })
+      continue
+    }
     if (ehFazer(txt)) {
       obrigFazer.push({ pedido: txt.slice(0, 300), valor: p.valor, id_pje: p.id_pje })
     } else if (typeof p.valor === 'number') {
@@ -663,6 +725,8 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     ausencia_suspeita: ausenciaSuspeita,
     obrigacoes_pagar: obrigPagar,
     obrigacoes_fazer: obrigFazer,
+    honorarios: honorarios,
+    pedidos_padrao: pedidosPadrao,
     pedidos_sem_valor: semValor,
     resultado_decisoes: resultadoDecisoes,
     fase_atual: fase,
@@ -727,6 +791,7 @@ routerAdd('POST', '/backend/v1/painel/ficha', (e) => {
     rec.set('contrato_em_vigor', contratoEmVigor)
     rec.set('contrato_em_vigor_trecho', String(trechoVigor).slice(0, 500))
     rec.set('obrigacoes_pagar', obrigPagar)
+    rec.set('honorarios', honorarios)
     rec.set('obrigacoes_fazer', obrigFazer)
     rec.set('resultado_decisoes', resultadoDecisoes)
     rec.set('fase_atual', String(ficha.fase_atual).slice(0, 200))
