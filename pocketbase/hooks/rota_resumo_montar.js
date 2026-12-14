@@ -203,9 +203,14 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     const chave = d || sentencas[i].ex.id_pje
     if (dataVista[chave]) continue
     dataVista[chave] = true
+    // ⚠ CORRIGIDO 13/12: antes eu colava o DISPOSITIVO inteiro (320 chars de
+    // "defiro o pedido de pagamento do adicional de periculosidade, com os
+    // reflexos 13º salário, férias..."). O resumo é o ÚLTIMO STATUS e é lido
+    // pelo cliente via Marli: aqui ele precisa de um FATO, não da transcrição.
+    // O detalhe pedido por pedido já vive na ficha (resultado_decisoes).
     passos.push({
       data: d,
-      fato: 'Sentença: ' + String(disp).slice(0, 320),
+      fato: 'Sentença publicada — julgou os pedidos da inicial',
       id_pje: sentencas[i].ex.id_pje,
     })
   }
@@ -301,12 +306,50 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   passos.sort((a, b) => String(a.data).localeCompare(String(b.data)))
   const passosUnicos = semRepetir(passos)
 
-  // ---------- 5. em discussão (sem tese íntima) ----------
+  // ---------- 5. em discussão (o que o TRIBUNAL vai julgar) ----------
+  // ⚠ ERRO MEU CORRIGIDO (13/12, medido): eu preenchia "em discussão" com o
+  // campo `o_que_pede` do recurso ordinário — que é o PEDIDO da parte, e o
+  // extrator devolve o texto do cabeçalho ("Recebimento, autuação,
+  // formalidades e intimação do recorrido"). Isso não é o que está em
+  // discussão; é boilerplate de processamento. O cliente lia besteira.
+  //
+  // O que o cliente quer saber: o que AINDA está em disputa. Isso sai do
+  // choque entre o que foi pedido e o que foi decidido: o que a sentença
+  // indeferiu e o cliente recorreu. Uso o `o_que_foi_reformado` do acórdão e
+  // as teses que continuam vivas; nunca o cabeçalho do recurso.
   const emDiscussao = []
-  const pedeRO = todos('recurso_ordinario', 'o_que_pede')
-  for (let i = 0; i < pedeRO.length && emDiscussao.length < 4; i++)
-    emDiscussao.push(String(pedeRO[i].txt).slice(0, 240))
-  addFonte('em_discussao', pedeRO[0])
+  const vistoDisc = {}
+  const porDisc = (txt) => {
+    const t = String(txt || '').trim()
+    if (t.length < 12) return
+    const k = t.toLowerCase().slice(0, 70)
+    if (vistoDisc[k]) return
+    vistoDisc[k] = true
+    emDiscussao.push(t.slice(0, 240))
+  }
+  const refAc = todos('acordao_ro', 'o_que_foi_reformado')
+  for (let i = 0; i < refAc.length && emDiscussao.length < 4; i++) {
+    const v = refAc[i].txt
+    if (Array.isArray(v)) for (let j = 0; j < v.length && emDiscussao.length < 4; j++) porDisc(v[j])
+    else porDisc(v)
+  }
+  addFonte('em_discussao', refAc[0])
+  if (!emDiscussao.length) {
+    // fallback honesto: sem reforma identificada, diz o objeto do recurso sem
+    // copiar o cabeçalho de processamento
+    const ro = todos('recurso_ordinario', 'o_que_pede')
+    for (let i = 0; i < ro.length && emDiscussao.length < 2; i++) {
+      const t = String(ro[i].txt || '').trim()
+      if (t.length < 12) continue
+      if (
+        /recebimento|autua[çc][ãa]o|formalidades|intima[çc][ãa]o do recorrido|juntada das custas/i.test(
+          t,
+        )
+      )
+        continue
+      porDisc(t)
+    }
+  }
 
   const pendente = []
   const preliminares = todos('contestacao', 'preliminares')
