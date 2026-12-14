@@ -283,6 +283,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
 
   // AUDIÊNCIAS
   const chavesAta = ['ata_audiencia_inicial', 'ata_audiencia_instrucao']
+  const porDataAta = {}
   for (let k = 0; k < chavesAta.length; k++) {
     const atas = blocosDe(chavesAta[k])
     for (let i = 0; i < atas.length; i++) {
@@ -290,14 +291,23 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       const d = String(val(bl.data) || '').slice(0, 10)
       const oque = val(bl.o_que_ficou_designado)
       const enc = val(bl.encerramento)
+      // ⚠ CORRIGIDO 13/12: mesma audiência gera várias atas (adiamento,
+      // designação, encerramento) e eu criava um passo por ata — o cliente
+      // via "Audiência de instrução" 3 vezes em 05/09/2024. Agrupo por DATA:
+      // uma audiência por data. E trago a data que vem DENTRO do texto para
+      // dd/mm/aaaa (o André exige dd/mm/aaaa em tudo, inclusive em texto).
+      const brTexto = (t) =>
+        String(t)
+          .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, a, m, dd) => dd + '/' + m + '/' + a)
+          .replace(/(\d{4})-(\d{2})-(\d{2})T[\d:]+/g, (_, a, m, dd) => dd + '/' + m + '/' + a)
+      const rotulo =
+        chavesAta[k] === 'ata_audiencia_inicial' ? 'Audiência inicial' : 'Audiência de instrução'
+      const detalhe = (oque ? brTexto(oque) : '') || (enc ? brTexto(enc) : '')
+      if (d && porDataAta[d]) continue
+      if (d) porDataAta[d] = true
       passos.push({
         data: d,
-        fato:
-          (chavesAta[k] === 'ata_audiencia_inicial'
-            ? 'Audiência inicial'
-            : 'Audiência de instrução') +
-          (oque ? ' — ' + String(oque).slice(0, 160) : '') +
-          (enc ? ' — ' + String(enc).slice(0, 120) : ''),
+        fato: rotulo + (detalhe ? ' — ' + detalhe.slice(0, 140) : ''),
         id_pje: atas[i].ex.id_pje,
       })
     }
