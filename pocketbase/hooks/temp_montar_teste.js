@@ -1,8 +1,13 @@
-// temp_montar_teste.js — chama a ROTA OFICIAL do resumo e mostra o texto
+// temp_montar_teste.js — chama a ROTA OFICIAL do resumo exatamente como o app
 //
-// Testa pela rota de verdade (`/backend/v1/painel/resumo/montar`), com conta
-// descartável de nível Advogado, em `gravar: false` — nada é salvo.
-// É a única prova que vale: chamar a rota que o app chama.
+// O app manda DOIS headers:
+//   Authorization: Bearer <token local do Painel>   (pelo SDK)
+//   X-Hub-Token: <token do Hub guardado em sessionStorage>
+// A rota usa `e.auth` (token local) para autorizar e `X-Hub-Token` para ler o Acervo.
+// Meu primeiro teste mandou só Authorization — por isso o Acervo respondeu 401.
+// Este replica o comportamento real.
+//
+// gravar:false. Nada é salvo.
 routerAdd('POST', '/backend/v1/temp/montar-teste', (e) => {
   const chave = String(e.request.header.get('X-Teste-Key') || '')
   if (chave !== 'teste-isolamento-2026') {
@@ -14,11 +19,11 @@ routerAdd('POST', '/backend/v1/temp/montar-teste', (e) => {
   const BASE = 'https://painel-do-caso-5711e.shrd01.internal.goskip.dev'
   const email = 'prova.resumo@teste.local'
   const senha = 'Prova!2026x'
+  const out = { passos: [] }
   let userId = ''
-  const out = {}
 
   try {
-    // conta descartável com nível Advogado
+    // 1. conta descartável nível Advogado
     const users = $app.findCollectionByNameOrId('users')
     let ja = null
     try {
@@ -32,13 +37,13 @@ routerAdd('POST', '/backend/v1/temp/montar-teste', (e) => {
       u.set('passwordConfirm', senha)
       u.set('name', 'PROVA RESUMO')
       u.set('verified', true)
-      // o campo de nível é o que a rota confere
       try {
         u.set('nivel', 'Advogado')
       } catch (_) {}
       $app.save(u)
       userId = u.id
     }
+    out.passos.push('1. conta criada')
 
     const auth = $http.send({
       url: BASE + '/api/collections/users/auth-with-password',
@@ -48,19 +53,43 @@ routerAdd('POST', '/backend/v1/temp/montar-teste', (e) => {
       timeout: 25,
     })
     const tok = auth.json && auth.json.token ? auth.json.token : ''
-    out.autenticou = !!tok
+    out.passos.push('2. autenticou: ' + !!tok)
     if (!tok) throw new Error('sem token: ' + String(auth.statusCode))
 
-    // ---- A ROTA, gravar: false ----
+    // 2. token do HUB — é o que a rota repassa ao Acervo.
+    //    A conta de serviço do Hub é lida dos secrets do próprio app.
+    const HUB = String($secrets.get('HUB_URL') || '').replace(/\/+$/, '')
+    let hubTok = ''
+    const hubEmail = String($secrets.get('HUB_SERVICE_EMAIL') || '')
+    const hubPass = String($secrets.get('HUB_SERVICE_PASSWORD') || '')
+    if (HUB && hubEmail && hubPass) {
+      const ha = $http.send({
+        url: HUB + '/api/collections/users/auth-with-password',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identity: hubEmail, password: hubPass }),
+        timeout: 25,
+      })
+      if (ha.json && ha.json.token) hubTok = ha.json.token
+    }
+    out.tem_hub_token = !!hubTok
+    out.passos.push('3. hub token: ' + !!hubTok)
+
+    // 3. A ROTA, com os dois headers
     const r = $http.send({
       url: BASE + '/backend/v1/painel/resumo/montar',
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: 'Bearer ' + tok,
+        'X-Hub-Token': hubTok,
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({ cnj: cnj, gravar: false }),
-      timeout: 120,
+      timeout: 150,
     })
     out.status = r.statusCode
     out.resposta = r.json || null
+    out.passos.push('4. rota respondeu ' + r.statusCode)
   } catch (err) {
     out.erro = String(err).slice(0, 250)
   }
