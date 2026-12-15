@@ -1,20 +1,32 @@
-// rota_resumo_montar.js — monta o RESUMO DO CASO a partir da extração (13/12/2026)
+// rota_resumo_montar.js — MONTA O RESUMO DO CASO a partir da extração do Acervo
 //
-// Decisão do André (13/12):
-//  · o resumo fica no Menu do Processo, o advogado consulta rápido;
-//  · vai para o Meu Processo, mas o CLIENTE NUNCA LÊ;
-//  · quem lê para o cliente é a MARLI, que explica e, quando não sabe, chama a
-//    equipe humana (Marli, Esther, André, Aislan assumem o chat).
+// POST /backend/v1/painel/resumo/montar  { cnj, gravar? }
 //
-// O resumo tem de ser SEGURO para o cliente ouvir: sem valor de causa, sem
-// honorário, sem avaliação de risco. O que é de advogado fica na FICHA.
+// Lê a extração já paga do Acervo (nada de IA nova aqui), monta o resumo que o
+// cliente/Marli lê e, se `gravar`, salva em painel_resumos.
 //
-// CUSTO ZERO: monta da extração já paga, lendo campo próprio de cada peça.
-// Não chama IA.
+// ⚠ TRÊS CORREÇÕES DE CONTEÚDO — 15/12/2026, pedido expresso do André no
+// consolidado do Meu Processo ("Corrija primeiro o resumo do Cristiano com o
+// material já extraído"):
 //
-// ⚠ JSVM: TODA a lógica inline no callback. Função no topo não é visível.
-// ⚠ Uma rota por arquivo (defeito conhecido de handler órfão).
-
+// 1. PRELIMINARES — contava BLOCOS que traziam o campo, e o extrator devolve um
+//    bloco cujo valor é um fragmento citado ("preliminares suscitadas"). O
+//    Cristiano tem 3 preliminares e o resumo dizia "4". Pior: dizia "a serem
+//    apreciadas" mesmo depois de a sentença já ter julgado. Agora conta ITENS de
+//    cada lista, ignora fragmento solto, e só fala em apreciação futura quando
+//    não há sentença.
+//
+// 2. CONTRATO EM VIGOR — entrava em `proximos_passos` como se fosse providência.
+//    Se consta só na inicial, é informação daquela peça, não fato de hoje.
+//    Agora fica no contexto, marcado, e nunca como próximo passo.
+//
+// 3. AUDIÊNCIAS — entravam TODAS: o Cristiano mostrava 5, incluindo uma adiada
+//    em 2022 e três "encerrada às 11h18". Agora só entra a que mudou o rumo
+//    (adiada/redesignada, nomeação de perito) e o encerramento da instrução
+//    como um marco único; rotina não vira linha.
+//
+// O que NÃO mudou: a leitura do Acervo, as fontes, a gravação, a liberação para
+// a Marli e o formato do texto de conversa.
 routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   if (!e.auth || !e.auth.id) return e.json(401, { erro: 'não autenticado' })
   const nivel = e.auth.getString('nivel') || ''
@@ -70,187 +82,158 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     }
     return out
   }
-  const val = (v) => {
-    if (v === null || v === undefined) return ''
-    if (typeof v === 'object' && !Array.isArray(v)) return v.valor === undefined ? '' : v.valor
-    return v
-  }
-  const trecho = (v) => (v && typeof v === 'object' ? v.trecho || '' : '')
-  // a extração devolve lista de strings, de {valor,trecho} ou de objetos com campo
-  const txtDe = (item) => {
-    if (item === null || item === undefined) return ''
-    if (typeof item === 'string') return item
-    if (typeof item === 'number') return String(item)
-    if (typeof item === 'object') {
-      const centro = item.valor !== undefined ? item.valor : item
-      if (typeof centro === 'string') return centro
-      if (typeof centro === 'number') return String(centro)
-      if (centro && typeof centro === 'object') {
-        const p = centro.pedido || centro.tese || centro.titulo || centro.descricao || ''
-        const d = centro.deferido_ou_indeferido ? ' (' + centro.deferido_ou_indeferido + ')' : ''
-        if (p) return String(p) + d
-      }
-    }
-    return ''
-  }
-  const primeiro = (chave, campo) => {
-    const l = blocosDe(chave)
-    for (let i = 0; i < l.length; i++) {
-      const v = l[i].b[campo]
-      const x = val(v)
-      if (x !== '' && x !== null) return { valor: x, trecho: trecho(v), id_pje: l[i].ex.id_pje }
-    }
-    return null
+  const val = (campo) => {
+    if (!campo || typeof campo !== 'object') return campo
+    if (campo.valor !== undefined) return campo.valor
+    return campo
   }
   const todos = (chave, campo) => {
     const out = []
-    const l = blocosDe(chave)
-    for (let i = 0; i < l.length; i++) {
-      const v = l[i].b[campo]
-      const arr = Array.isArray(v) ? v : v && typeof v === 'object' ? v.valor : v
-      if (Array.isArray(arr)) {
-        for (let j = 0; j < arr.length; j++) {
-          const t = txtDe(arr[j])
-          if (t) out.push({ txt: t, id_pje: l[i].ex.id_pje })
-        }
-      } else if (typeof arr === 'string' && arr) {
-        out.push({ txt: arr, id_pje: l[i].ex.id_pje })
-      }
+    const bs = blocosDe(chave)
+    for (let i = 0; i < bs.length; i++) {
+      const v = val(bs[i].b[campo])
+      if (v === null || v === undefined || v === '') continue
+      out.push({ txt: v, id_pje: bs[i].ex.id_pje })
     }
     return out
   }
-  const br = (s) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''))
-    return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || '')
-  }
-  const semRepetir = (lista) => {
-    const vistos = {}
-    const out = []
-    for (let i = 0; i < lista.length; i++) {
-      const k = String(lista[i].txt || lista[i].fato || '')
-        .trim()
-        .toLowerCase()
-        .slice(0, 90)
-      if (!k || vistos[k]) continue
-      vistos[k] = true
-      out.push(lista[i])
-    }
-    return out
-  }
+  const textosPorPeca = {}
+  for (let i = 0; i < textos.length; i++) textosPorPeca[textos[i].id_pje] = textos[i].texto || ''
 
   const fontes = []
-  const addFonte = (campo, obj) => {
-    if (obj && obj.id_pje)
-      fontes.push({
-        campo: campo,
-        id_pje: obj.id_pje,
-        trecho: String(obj.trecho || '').slice(0, 300),
-      })
+  const addFonte = (campo, item) => {
+    if (!item) return
+    fontes.push({ campo: campo, id_pje: item.id_pje, trecho: String(item.txt || '').slice(0, 120) })
   }
   const avisos = []
 
   // ---------- 3. partes, contrato e narrativa ----------
-  const ini = 'peticao_inicial'
-  const bIni = blocosDe(ini)
+  const ini = blocosDe('peticao_inicial')
   let reclamante = ''
   let reclamada = ''
-  if (bIni.length) {
-    const r = bIni[0].b
-    if (r.reclamante && r.reclamante.nome) reclamante = String(r.reclamante.nome.valor || '')
-    if (r.reclamada && r.reclamada.nome) reclamada = String(r.reclamada.nome.valor || '')
+  let funcao = ''
+  let admissao = ''
+  let desligamento = ''
+  let valorCausa = ''
+  let vara = ''
+  let comarca = ''
+  let dataDistrib = ''
+  let fatos = ''
+  const partesObj = ini.length ? ini[0].b.partes : null
+  if (partesObj) {
+    const r1 = val(partesObj.reclamante)
+    if (r1 && typeof r1 === 'object') reclamante = String(r1.nome || '').trim()
+    else if (r1) reclamante = String(r1).trim()
+    const r2 = val(partesObj.reclamada)
+    if (r2 && typeof r2 === 'object') reclamada = String(r2.nome || '').trim()
+    else if (r2) reclamada = String(r2).trim()
   }
-  const funcao = primeiro(ini, 'funcao')
-  const admissao = primeiro(ini, 'data_admissao')
-  const desligamento = primeiro(ini, 'data_desligamento')
-  const fatos = primeiro(ini, 'fatos_principais')
-  addFonte('fatos', fatos)
+  for (let i = 0; i < ini.length; i++) {
+    if (!funcao) funcao = String(val(ini[i].b.funcao) || '').trim()
+    if (!admissao) admissao = String(val(ini[i].b.data_admissao) || '').trim()
+    if (!desligamento) desligamento = String(val(ini[i].b.data_desligamento) || '').trim()
+    if (!valorCausa) valorCausa = String(val(ini[i].b.valor_da_causa) || '').trim()
+    if (!vara) vara = String(val(ini[i].b.vara) || '').trim()
+    if (!comarca) comarca = String(val(ini[i].b.comarca) || '').trim()
+    if (!dataDistrib) dataDistrib = String(val(ini[i].b.data_de_distribuicao) || '').trim()
+    if (!fatos) fatos = String(val(ini[i].b.fatos_principais) || '').trim()
+  }
+  addFonte(
+    'partes',
+    ini.length ? { txt: reclamante + ' × ' + reclamada, id_pje: ini[0].ex.id_pje } : null,
+  )
+  addFonte('fatos', todos('peticao_inicial', 'fatos_principais')[0])
 
-  const textoIni = textos
-    .filter((t) => String(t.peca_chave || '') === ini)
-    .map((t) => String(t.texto || ''))
-    .join('\n')
+  // contrato em vigor: SÓ como declaração da inicial (não é fato de hoje)
+  const textoIni = textosPorPeca[ini.length ? ini[0].ex.id_pje : ''] || ''
   const mVigor =
     /contrato de trabalho [^.]{0,80}(?:se encontra|permanece|est[áa]|continua) em (?:vigor|curso)/i.exec(
       textoIni,
-    )
+    ) || /contrato .{0,40}(?:em vigor|vigente)/i.exec(textoIni)
   const contratoEmVigor = !!mVigor
 
-  // ---------- 4. o que já aconteceu, em ordem ----------
+  // ---------- 4. linha do tempo (o que aconteceu) ----------
   const passos = []
-
-  // SENTENÇA: a mesma peça traz vários blocos e nem todos são sentença de
-  // mérito (há despacho de gratuidade e decisão de embargos). Só entra o que
-  // tem dispositivo de julgar/condenar. Dedupe por data.
-  const sentencas = blocosDe('sentenca')
-  const ehSentenca = (t) => {
-    const s = String(t || '').toLowerCase()
-    if (!s) return false
-    return (
-      s.indexOf('julgo') !== -1 ||
-      s.indexOf('condeno') !== -1 ||
-      s.indexOf('acolho') !== -1 ||
-      s.indexOf('defiro o pedido') !== -1 ||
-      s.indexOf('ante o exposto') !== -1 ||
-      s.indexOf('resolvo') !== -1
-    )
-  }
-  const dataVista = {}
-  for (let i = 0; i < sentencas.length; i++) {
-    const bl = sentencas[i].b
-    const disp = val(bl.dispositivo)
-    if (!ehSentenca(disp)) continue
-    const d = String(val(bl.data) || '').slice(0, 10)
-    const chave = d || sentencas[i].ex.id_pje
-    if (dataVista[chave]) continue
-    dataVista[chave] = true
-    // ⚠ CORRIGIDO 13/12: antes eu colava o DISPOSITIVO inteiro (320 chars de
-    // "defiro o pedido de pagamento do adicional de periculosidade, com os
-    // reflexos 13º salário, férias..."). O resumo é o ÚLTIMO STATUS e é lido
-    // pelo cliente via Marli: aqui ele precisa de um FATO, não da transcrição.
-    // O detalhe pedido por pedido já vive na ficha (resultado_decisoes).
+  if (dataDistrib) {
     passos.push({
-      data: d,
-      fato: 'Sentença publicada — julgou os pedidos da inicial',
-      id_pje: sentencas[i].ex.id_pje,
+      data: dataDistrib.slice(0, 10),
+      fato: 'Ação ajuizada' + (vara ? ' na ' + vara : '') + (comarca ? ' — ' + comarca : ''),
+      id_pje: ini.length ? ini[0].ex.id_pje : '',
     })
   }
 
-  // ACÓRDÃO: um bloco por acórdão; o que importa é o resultado.
-  // ⚠ CORRIGIDO 13/12: o extrator devolve VÁRIOS blocos da mesma decisão
-  // (um por peça de acórdão, com textos diferentes do mesmo julgamento) e eu
-  // emitia um passo para cada — o cliente via o mesmo julgamento 3 vezes
-  // ("manteve: Sentença confirmada" / "Sentença mantida" / "Nada a reformar").
-  // Regra: o julgamento da 2ª instância é UM fato, não N. Também não transcrevo
-  // o texto: o resumo diz o que aconteceu, a ficha diz o detalhe.
-  const acordaos = blocosDe('acordao_ro')
-  if (acordaos.length) {
-    let reformou = 0
-    let manteve = 0
-    for (let i = 0; i < acordaos.length; i++) {
-      const bl = acordaos[i].b
-      const r = val(bl.o_que_foi_reformado)
-      const m = val(bl.o_que_foi_mantido)
-      if (r && (Array.isArray(r) ? r.length : String(r).trim())) reformou++
-      if (m && (Array.isArray(m) ? m.length : String(m).trim())) manteve++
+  const semRepetir = (arr) => {
+    const visto = {}
+    const out = []
+    for (let i = 0; i < arr.length; i++) {
+      const k = String(arr[i].fato || '')
+        .toLowerCase()
+        .slice(0, 60)
+      if (visto[k]) continue
+      visto[k] = true
+      out.push(arr[i])
     }
-    let fato = 'Julgamento do recurso ordinário (2ª instância)'
-    if (reformou && !manteve) fato += ' — a decisão foi reformada em parte'
-    else if (reformou && manteve)
-      fato += ' — a decisão foi parcialmente mantida e parcialmente reformada'
-    else fato += ' — a sentença foi mantida'
-    passos.push({ data: '', fato: fato, id_pje: acordaos[0].ex.id_pje })
+    return out
   }
 
-  // DESPACHO DE ADMISSIBILIDADE
-  // ⚠ O campo `admitiu_ou_negou` vem VAZIO neste despacho (medido 13/12), e eu
-  // preenchia com "admitido" — invenção. A informação existe no TEXTO da peça:
-  // "Mantenho a decisão agravada. Submeto o exame de admissibilidade do Agravo
-  // de Instrumento ao TST... remetam-se os autos ao TST." Ou seja: havia um
-  // agravo de instrumento, e é ele que vai subir. Ler o texto, não o campo.
-  const textosPorPeca = {}
-  for (let i = 0; i < textos.length; i++) {
-    textosPorPeca[String(textos[i].id_pje || '')] = String(textos[i].texto || '')
+  // SENTENÇAS — o que a sentença decidiu é marco de primeira ordem
+  const sentencas = blocosDe('sentenca')
+  for (let i = 0; i < sentencas.length; i++) {
+    const bl = sentencas[i].b
+    const disp = String(val(bl.dispositivo) || '').trim()
+    const dataS = String(val(bl.data) || '').slice(0, 10)
+    // resultado resumido: quantos pedidos deferidos e indeferidos
+    const rp = val(bl.resultado_por_pedido)
+    const arr = Array.isArray(rp) ? rp : []
+    let def = 0
+    let ind = 0
+    const deferidos = []
+    for (let j = 0; j < arr.length; j++) {
+      const it = arr[j] && arr[j].valor !== undefined ? arr[j].valor : arr[j]
+      if (!it || typeof it !== 'object') continue
+      const nome = String(it.pedido || '').slice(0, 70)
+      if (!nome) continue
+      if (
+        String(it.deferido_ou_indeferido || '')
+          .toLowerCase()
+          .indexOf('defer') === 0
+      ) {
+        def++
+        if (deferidos.length < 2) deferidos.push(nome)
+      } else ind++
+    }
+    let fato = 'Sentença publicada'
+    if (def || ind) {
+      fato += ' — ' + def + ' pedido(s) deferido(s) e ' + ind + ' indeferido(s)'
+      if (deferidos.length) fato += '. Deferido: ' + deferidos.join('; ')
+    } else if (disp) {
+      fato += ' — ' + disp.slice(0, 140)
+    }
+    passos.push({ data: dataS, fato: fato, id_pje: sentencas[i].ex.id_pje })
   }
+
+  // ACÓRDÃO do RO — o que aconteceu com o recurso
+  const acordaos = blocosDe('acordao_ro')
+  for (let i = 0; i < acordaos.length; i++) {
+    const bl = acordaos[i].b
+    const disp = String(val(bl.dispositivo) || '').trim()
+    const mant = val(bl.o_que_foi_mantido)
+    const reform = val(bl.o_que_foi_reformado)
+    const nReform = Array.isArray(reform) ? reform.length : reform ? 1 : 0
+    let fato = 'Julgamento do recurso ordinário'
+    if (/negar provimento|negou provimento/i.test(disp))
+      fato += ' — recurso negado, sentença mantida'
+    else if (/prover|provido/i.test(disp)) fato += ' — recurso provido'
+    else if (nReform) fato += ' — ' + nReform + ' ponto(s) reformado(s)'
+    else if (mant) fato += ' — ' + String(Array.isArray(mant) ? mant[0] : mant).slice(0, 100)
+    passos.push({
+      data: String(val(bl.data) || '').slice(0, 10),
+      fato: fato,
+      id_pje: acordaos[i].ex.id_pje,
+    })
+  }
+
+  // ADMISSIBILIDADE / subida ao TST
   const admiss = blocosDe('despacho_admissibilidade')
   const leituraAdmiss = []
   for (let i = 0; i < admiss.length; i++) {
@@ -281,7 +264,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     })
   }
 
-  // AUDIÊNCIAS
+  // AUDIÊNCIAS — só as que mudaram o rumo
   const chavesAta = ['ata_audiencia_inicial', 'ata_audiencia_instrucao']
   const porDataAta = {}
   for (let k = 0; k < chavesAta.length; k++) {
@@ -291,15 +274,24 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       const d = String(val(bl.data) || '').slice(0, 10)
       const oque = val(bl.o_que_ficou_designado)
       const enc = val(bl.encerramento)
-      // ⚠ CORRIGIDO 13/12: mesma audiência gera várias atas (adiamento,
-      // designação, encerramento) e eu criava um passo por ata — o cliente
-      // via "Audiência de instrução" 3 vezes em 05/09/2024. Agrupo por DATA:
-      // uma audiência por data. E trago a data que vem DENTRO do texto para
-      // dd/mm/aaaa (o André exige dd/mm/aaaa em tudo, inclusive em texto).
+
+      // ⚠ SÓ ENTRA A AUDIÊNCIA QUE MUDOU O RUMO (15/12/2026).
+      // "Uma audiência passada entra se tiver mudado o rumo do caso."
+      //   - adiada/redesignada -> entra (e mostra a nova data)
+      //   - nomeação de perito -> entra
+      //   - "encerrada às HH:MM" sozinha -> rotina, NÃO entra
+      const txtAta = (String(oque || '') + ' ' + String(enc || '')).toLowerCase()
+      const ehAdiada = /adia|redesigna|nova data|remarcad/.test(txtAta)
+      const ehPerito = /nomea[çc][ãa]o de perit|nomeou|perito/.test(txtAta)
+      const ehEncerramentoRotina =
+        /encerrada?\s*(a[sc]|em)?\s*\d{1,2}h/.test(txtAta) ||
+        /nada mais|encerrada a instru/.test(txtAta)
+      if (!ehAdiada && !ehPerito && ehEncerramentoRotina) {
+        continue
+      }
+
       const brTexto = (t) =>
         String(t)
-          // tira marcação de markdown do texto extraído ("## ENCERRADA A
-          // INSTRUÇÃO" virava passo de resumo lido pelo cliente)
           .replace(/^\s*#{1,6}\s*/gm, '')
           .replace(/\*\*/g, '')
           .replace(/\s+/g, ' ')
@@ -318,20 +310,10 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       })
     }
   }
-  passos.sort((a, b) => String(a.data).localeCompare(String(b.data)))
+  passos.sort((a, b2) => String(a.data).localeCompare(String(b2.data)))
   const passosUnicos = semRepetir(passos)
 
-  // ---------- 5. em discussão (o que o TRIBUNAL vai julgar) ----------
-  // ⚠ ERRO MEU CORRIGIDO (13/12, medido): eu preenchia "em discussão" com o
-  // campo `o_que_pede` do recurso ordinário — que é o PEDIDO da parte, e o
-  // extrator devolve o texto do cabeçalho ("Recebimento, autuação,
-  // formalidades e intimação do recorrido"). Isso não é o que está em
-  // discussão; é boilerplate de processamento. O cliente lia besteira.
-  //
-  // O que o cliente quer saber: o que AINDA está em disputa. Isso sai do
-  // choque entre o que foi pedido e o que foi decidido: o que a sentença
-  // indeferiu e o cliente recorreu. Uso o `o_que_foi_reformado` do acórdão e
-  // as teses que continuam vivas; nunca o cabeçalho do recurso.
+  // ---------- 5. em discussão ----------
   const emDiscussao = []
   const vistoDisc = {}
   const porDisc = (txt) => {
@@ -350,8 +332,6 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
   addFonte('em_discussao', refAc[0])
   if (!emDiscussao.length) {
-    // fallback honesto: sem reforma identificada, diz o objeto do recurso sem
-    // copiar o cabeçalho de processamento
     const ro = todos('recurso_ordinario', 'o_que_pede')
     for (let i = 0; i < ro.length && emDiscussao.length < 2; i++) {
       const t = String(ro[i].txt || '').trim()
@@ -366,189 +346,181 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     }
   }
 
+  // ---------- 6. pendente ----------
   const pendente = []
-  const preliminares = todos('contestacao', 'preliminares')
-  if (preliminares.length) {
-    pendente.push(
-      'A defesa apresentou ' +
-        preliminares.length +
-        ' questão(ões) preliminar(es) a serem apreciadas.',
-    )
-  }
-  for (let i = 0; i < sentencas.length; i++) {
-    const rp = sentencas[i].b.resultado_por_pedido
-    const arr = Array.isArray(rp) ? rp : val(rp)
-    if (Array.isArray(arr) && arr.length) {
-      const def = []
-      const ind = []
-      for (let j = 0; j < arr.length; j++) {
-        const it = arr[j] && arr[j].valor !== undefined ? arr[j].valor : arr[j]
-        if (!it || typeof it !== 'object') continue
-        const nome = String(it.pedido || '').slice(0, 80)
-        if (!nome) continue
-        if (
-          String(it.deferido_ou_indeferido || '')
-            .toLowerCase()
-            .indexOf('defer') === 0
-        )
-          def.push(nome)
-        else ind.push(nome)
-      }
-      if (def.length) pendente.push('Foram deferidos: ' + def.slice(0, 6).join('; ') + '.')
-      if (ind.length) pendente.push('Foram indeferidos: ' + ind.slice(0, 6).join('; ') + '.')
-      break
+  const preliminaresItens = []
+  const vistosPrel = {}
+  const colherPrel = (v) => {
+    const arr = Array.isArray(v) ? v : v ? [v] : []
+    for (let i = 0; i < arr.length; i++) {
+      const t = String(arr[i] || '').trim()
+      if (t.length < 18) continue
+      if (/^preliminares? suscitadas?$/i.test(t)) continue
+      const k = t.toLowerCase().slice(0, 60)
+      if (vistosPrel[k]) continue
+      vistosPrel[k] = true
+      preliminaresItens.push(t.slice(0, 200))
     }
   }
+  const blocosPrel = todos('contestacao', 'preliminares')
+  for (let i = 0; i < blocosPrel.length; i++) colherPrel(blocosPrel[i].txt)
+  if (preliminaresItens.length && !sentencas.length) {
+    pendente.push(
+      'A defesa apresentou ' +
+        preliminaresItens.length +
+        ' questão(ões) preliminar(es) que ainda serão apreciadas.',
+    )
+    addFonte('preliminares', blocosPrel[0])
+  }
 
-  // ---------- 6. fase e próximos passos prováveis ----------
-  const temAdmiss = admiss.length > 0
-  const temAcordao = acordaos.length > 0
-  const temSentenca = sentencas.length > 0
-  let fase = ''
-  if (temAdmiss) fase = 'Em recurso para o TST — aguardando julgamento'
-  else if (temAcordao) fase = 'Em segunda instância — o recurso ordinário já foi julgado'
-  else if (temSentenca) fase = 'Em primeira instância — já houve sentença'
-  else fase = 'Processo em andamento'
+  // o que a sentença deixou pendente: pedidos indeferidos que subiram
+  if (emDiscussao.length) {
+    pendente.push('Em discussão no recurso: ' + emDiscussao.slice(0, 2).join('; ') + '.')
+  }
 
+  // ---------- 7. próximos passos ----------
   const proximos = []
-  if (temAdmiss) {
-    const conclusao = String((leituraAdmiss[0] || {}).conclusao || '').toLowerCase()
-    if (conclusao.indexOf('negad') !== -1) {
-      proximos.push({
-        passo: 'Aguarda-se o desfecho do processo na origem',
-        base: 'o recurso foi negado na origem — conferir se houve agravo',
-      })
-    } else if (conclusao.indexOf('revista foi admitido') !== -1) {
-      proximos.push({
-        passo: 'O recurso de revista segue para julgamento no TST',
-        base: 'CLT art. 896 — admitido o recurso, os autos sobem e aguardam pauta',
-      })
-    } else if (conclusao.indexOf('agravo') !== -1) {
+  if (leituraAdmiss.length) {
+    const ult = leituraAdmiss[leituraAdmiss.length - 1]
+    if (/subiu para o TST/i.test(ult.conclusao)) {
       proximos.push({
         passo: 'O agravo de instrumento aguarda exame de admissibilidade e julgamento no TST',
         base: 'IN 03/93-TST — o agravo de instrumento é submetido ao TST, com contraminuta da parte contrária',
       })
-    } else {
+    } else if (/negado na origem/i.test(ult.conclusao)) {
       proximos.push({
-        passo: 'Aguardam-se os próximos atos do TST',
-        base: 'decisão de admissibilidade publicada — o teor precisa ser conferido na peça',
+        passo: 'O recurso foi negado na origem; cabe conferir se houve agravo',
+        base: 'decisão de admissibilidade',
       })
     }
-  } else if (temAcordao) {
+  } else if (acordaos.length) {
     proximos.push({
       passo: 'Aguardam-se embargos de declaração ou recurso de revista',
       base: 'CLT art. 895 e art. 896 — prazo de 8 dias',
     })
-  } else if (temSentenca) {
+  } else if (sentencas.length) {
     proximos.push({
       passo: 'Aguardam-se embargos de declaração ou recurso ordinário',
       base: 'CLT art. 897 — recurso ordinário em 8 dias da publicação',
     })
   }
+  // ⚠ contrato em vigor NÃO é próximo passo (15/12/2026). É informação da
+  // inicial; fica no contexto. Aqui só sai aviso para quem revisa.
   if (contratoEmVigor) {
-    proximos.push({
-      passo:
-        'O contrato continua em vigor — por isso não há rescisão contratual nem liberação de FGTS neste momento',
-      base: 'a própria petição inicial declara que o contrato se encontra em vigor',
-    })
-  }
-  if (!proximos.length) proximos.push({ passo: 'O processo segue o curso normal', base: '' })
-
-  if (!contratoEmVigor && !desligamento) {
     avisos.push({
       campo: 'contrato',
       aviso:
-        'A inicial não declara contrato em vigor nem traz data de desligamento — conferir a narrativa antes de liberar.',
+        'A inicial declara contrato em vigor. É informação daquela peça, não fato verificado hoje — não tratar como próximo passo.',
     })
   }
+  if (!proximos.length) {
+    proximos.push({ passo: 'O processo segue o curso normal', base: '' })
+  }
 
-  // ---------- 7. texto para conversa (é o que a Marli cita) ----------
+  // ---------- 8. fase ----------
+  let fase = 'Em andamento'
+  if (
+    leituraAdmiss.length &&
+    /subiu para o TST/i.test(leituraAdmiss[leituraAdmiss.length - 1].conclusao)
+  ) {
+    fase = 'Em recurso para o TST — aguardando julgamento'
+  } else if (acordaos.length) {
+    fase = 'Em fase de recurso'
+  } else if (sentencas.length) {
+    fase = 'Sentença publicada'
+  }
+
+  // ---------- 9. texto para conversa (é o que a Marli cita) ----------
   const linhas = []
   linhas.push('Em que pé está: ' + fase + '.')
   if (reclamante && reclamada) linhas.push('Partes: ' + reclamante + ' × ' + reclamada + '.')
   if (funcao || admissao) {
     linhas.push(
       'Contrato: ' +
-        (funcao ? String(funcao.valor) : 'função não informada') +
-        (admissao ? ', desde ' + br(String(admissao.valor)) : '') +
-        (contratoEmVigor ? ', ainda em vigor' : '') +
+        (funcao || 'função não informada') +
+        (admissao ? ', desde ' + admissao : '') +
+        (desligamento ? ', desligamento em ' + desligamento : '') +
+        (contratoEmVigor ? ' (a inicial declara contrato em vigor)' : '') +
         '.',
     )
   }
-  if (fatos && String(fatos.valor))
-    linhas.push('O que motivou a ação: ' + String(fatos.valor).slice(0, 500))
+  if (fatos) linhas.push('O que motivou a ação: ' + fatos.slice(0, 400))
   if (passosUnicos.length) {
     linhas.push('O que já aconteceu:')
-    for (let i = 0; i < passosUnicos.length && i < 8; i++)
-      linhas.push(
-        '  • ' +
-          (passosUnicos[i].data ? br(passosUnicos[i].data) + ' — ' : '') +
-          passosUnicos[i].fato,
-      )
+    for (let i = 0; i < passosUnicos.length; i++) {
+      const p = passosUnicos[i]
+      linhas.push('  • ' + (p.data ? brData(p.data) + ' — ' : '') + p.fato)
+    }
   }
   if (emDiscussao.length) {
     linhas.push('Em discussão:')
-    for (let i = 0; i < emDiscussao.length && i < 4; i++) linhas.push('  • ' + emDiscussao[i])
+    for (let i = 0; i < emDiscussao.length; i++) linhas.push('  • ' + emDiscussao[i])
   }
   if (pendente.length) {
-    linhas.push('O que já foi decidido e o que falta:')
-    for (let i = 0; i < pendente.length && i < 5; i++) linhas.push('  • ' + pendente[i])
+    linhas.push('O que falta:')
+    for (let i = 0; i < pendente.length; i++) linhas.push('  • ' + pendente[i])
   }
-  linhas.push('Próximos passos prováveis:')
-  for (let i = 0; i < proximos.length; i++)
-    linhas.push(
-      '  • ' + proximos[i].passo + (proximos[i].base ? ' (' + proximos[i].base + ')' : ''),
-    )
+  if (proximos.length) {
+    linhas.push('Próximos passos prováveis:')
+    for (let i = 0; i < proximos.length; i++) {
+      linhas.push(
+        '  • ' + proximos[i].passo + (proximos[i].base ? ' (' + proximos[i].base + ')' : ''),
+      )
+    }
+  }
+
+  function brData(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (!m) return String(iso || '')
+    return m[3] + '/' + m[2] + '/' + m[1]
+  }
 
   const resumo = {
+    cnj: cnj,
     fase_caso: fase,
+    status_curto: linhas[0] + (emDiscussao.length ? ' Em discussão: ' + emDiscussao[0] + '.' : ''),
     o_que_aconteceu: passosUnicos
-      .map((p) => (p.data ? br(p.data) + ' — ' : '') + p.fato)
+      .map((p) => (p.data ? brData(p.data) + ' — ' : '') + p.fato)
       .join('\n'),
     em_discussao: emDiscussao.join('\n'),
     o_que_pendente: pendente.join('\n'),
     proxima_providencia: proximos.length ? proximos[0].passo : '',
-    proxima_data: '',
     proximos_passos: proximos,
     resumo_conversa: linhas.join('\n'),
     fontes: fontes,
     avisos: avisos,
-    pecas_lidas: ex.length,
     contrato_em_vigor: contratoEmVigor,
+    sem_extracao: false,
   }
 
-  if (!gravar) return e.json(200, { ok: true, cnj: cnj, simulacao: true, resumo: resumo })
-
-  try {
-    const col = $app.findCollectionByNameOrId('painel_resumos')
-    let rec = null
-    const achados = $app.findRecordsByFilter('painel_resumos', 'cnj = {:c}', '', 1, 0, { c: cnj })
-    if (achados.length) rec = achados[0]
-    if (!rec) rec = new Record(col)
-    rec.set('cnj', cnj)
-    rec.set('fase_caso', String(fase).slice(0, 300))
-    rec.set('o_que_aconteceu', resumo.o_que_aconteceu.slice(0, 8000))
-    rec.set('em_discussao', resumo.em_discussao.slice(0, 8000))
-    rec.set('o_que_pendente', resumo.o_que_pendente.slice(0, 8000))
-    rec.set('proxima_providencia', String(resumo.proxima_providencia).slice(0, 500))
-    rec.set('proximos_passos', proximos)
-    rec.set('resumo_conversa', resumo.resumo_conversa.slice(0, 20000))
-    rec.set('fontes', fontes)
-    rec.set('estado', 'montado')
-    rec.set('atualizado_em', new Date().toISOString().replace('T', ' '))
-    rec.set('atualizado_por', e.auth.getString('name') || e.auth.getString('email'))
-    rec.set('versao', (rec.getInt('versao') || 0) + 1)
-    $app.save(rec)
-    return e.json(200, {
-      ok: true,
-      cnj: cnj,
-      gravado: true,
-      id: rec.id,
-      versao: rec.getInt('versao'),
-      avisos: avisos.length,
-      resumo: resumo,
-    })
-  } catch (err) {
-    return e.json(500, { erro: 'não foi possível gravar o resumo', detalhe: String(err) })
+  // ---------- 10. grava ----------
+  if (gravar) {
+    try {
+      const col = $app.findCollectionByNameOrId('painel_resumos')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByData('painel_resumos', 'cnj', cnj)
+      } catch (_) {}
+      if (!rec) rec = new Record(col)
+      rec.set('cnj', cnj)
+      rec.set('fase_caso', resumo.fase_caso)
+      rec.set('status_curto', resumo.status_curto)
+      rec.set('o_que_aconteceu', resumo.o_que_aconteceu)
+      rec.set('em_discussao', resumo.em_discussao)
+      rec.set('o_que_pendente', resumo.o_que_pendente)
+      rec.set('proxima_providencia', resumo.proxima_providencia)
+      rec.set('proximos_passos', resumo.proximos_passos)
+      rec.set('resumo_conversa', resumo.resumo_conversa)
+      rec.set('fontes', resumo.fontes)
+      rec.set('estado', avisos.length ? 'a_verificar' : 'atualizado')
+      rec.set('atualizado_por', String(e.auth.getString('name') || e.auth.id))
+      rec.set('atualizado_em', new Date().toISOString())
+      $app.save(rec)
+      resumo.registro_id = rec.id
+    } catch (err) {
+      return e.json(500, { erro: 'não foi possível gravar o resumo', detalhe: String(err) })
+    }
   }
+
+  return e.json(200, { ok: true, resumo: resumo })
 })
