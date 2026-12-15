@@ -343,6 +343,8 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     const t = String(bruto || '').trim()
     if (t.length < 12) return
     if (t === '[object Object]') return
+    // "Nada a reformar" e afins não são assunto em discussão — são ausência dele.
+    if (/^nada a reformar|^sem reforma|^nada a (decidir|prover)/i.test(t)) return
     const k = t.toLowerCase().slice(0, 70)
     if (vistoDisc[k]) return
     vistoDisc[k] = true
@@ -354,15 +356,29 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   if (!emDiscussao.length) {
     const ro = todos('recurso_ordinario', 'o_que_pede')
     for (let i = 0; i < ro.length && emDiscussao.length < 2; i++) {
-      const t = String(ro[i].txt || '').trim()
-      if (t.length < 12) continue
+      // ⚠ NÃO passar por String() antes: `txt` pode ser objeto ou lista, e
+      // String(objeto) vira "[object Object]" — era exatamente o que o cliente
+      // lia. O porDisc já sabe desembrulhar; aqui só filtramos o boilerplate.
+      const bruto = ro[i].txt
+      const comoTexto =
+        typeof bruto === 'string'
+          ? bruto
+          : Array.isArray(bruto)
+            ? bruto
+                .map((x) =>
+                  x && typeof x === 'object' ? String(x.valor || x.pedido || '') : String(x || ''),
+                )
+                .join(' ')
+            : bruto && typeof bruto === 'object'
+              ? String(bruto.valor || bruto.pedido || bruto.texto || '')
+              : ''
       if (
         /recebimento|autua[çc][ãa]o|formalidades|intima[çc][ãa]o do recorrido|juntada das custas/i.test(
-          t,
+          comoTexto,
         )
       )
         continue
-      porDisc(t)
+      porDisc(bruto)
     }
   }
 
