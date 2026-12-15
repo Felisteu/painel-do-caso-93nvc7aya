@@ -33,7 +33,7 @@ routerAdd('POST', '/backend/v1/temp/gravar-cristiano', (e) => {
       u.set('email', email)
       u.set('password', senha)
       u.set('passwordConfirm', senha)
-      u.set('name', 'PROVA GRAVAR')
+      u.set('name', b.autor || 'Correção de conteúdo 15/12 (Sistemas)')
       u.set('verified', true)
       try {
         u.set('nivel', 'Advogado')
