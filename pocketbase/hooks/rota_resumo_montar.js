@@ -541,7 +541,13 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       rec.set('proximos_passos', resumo.proximos_passos)
       rec.set('resumo_conversa', resumo.resumo_conversa)
       rec.set('fontes', resumo.fontes)
-      rec.set('estado', avisos.length ? 'a_verificar' : 'atualizado')
+      // ⚠ 15/12: o aviso de "contrato em vigor" NÃO é defeito de dados — é a
+      // inicial declarando contrato vigente, o que é normal. Só vira
+      // `a_verificar` quando há falta REAL de base.
+      const faltaBaseReal = avisos.some(function (a) {
+        return a && a.campo !== 'contrato'
+      })
+      rec.set('estado', faltaBaseReal ? 'a_verificar' : 'atualizado')
       rec.set('atualizado_por', String(e.auth.getString('name') || e.auth.id))
       rec.set('atualizado_em', new Date().toISOString())
       $app.save(rec)
