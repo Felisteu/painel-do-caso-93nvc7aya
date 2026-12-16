@@ -440,6 +440,16 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     if (/^nada a reformar|^sem reforma|^nada a (decidir|prover)/i.test(t)) return
     // frase de dispositivo: fala do RESULTADO, não do assunto
     if (ehFraseDeDispositivo(t)) return
+    // ⚠ 6ª correção (Cristiano, 15/12): "Artigo 5º, incisos XXXV..." não é
+    // assunto — é fundamento legal. O cliente não entende e não é o que está
+    // em discussão. Tema é o FATO em disputa ("nulidade do laudo pericial",
+    // "adicional de periculosidade", "horas extras").
+    if (
+      /^(art\.?\s*\d|artigo\s+\d|inciso|par[áa]grafo|§|lei\s+n|s[úu]mula|oj\s+\d|tema\s+\d|orienta[çc][ãa]o jurisprudencial)/i.test(
+        t,
+      )
+    )
+      return
     const k = t.toLowerCase().slice(0, 70)
     if (vistoDisc[k]) return
     vistoDisc[k] = true
