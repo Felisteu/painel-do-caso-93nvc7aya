@@ -558,13 +558,21 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       base: 'CLT art. 895 e art. 896 — prazo de 8 dias',
     })
   }
+  // ⚠ 15/12 (Ludival): se JÁ HÁ ACÓRDÃO, não se promete "aguardam-se embargos
+  // ou recurso ordinário" — isso é erro de fato. O RO já foi julgado.
+  if (!proximos.length && acordaosTodos) {
+    proximos.push({
+      passo:
+        'O acórdão já foi publicado; cabe conferir se haverá recurso de revista ao TST (prazo de 8 dias)',
+      base: 'CLT art. 896 — recurso de revista; art. 895, §1º — embargos ao TST',
+    })
+  }
   if (!proximos.length && sentencasUnicas.length) {
     proximos.push({
       passo: 'Aguardam-se embargos de declaração ou recurso ordinário',
       base: 'CLT art. 897 — recurso ordinário em 8 dias da publicação',
     })
   }
-  // CONTRATO EM VIGOR NÃO É PRÓXIMO PASSO: fica no contexto, marcado, e vira aviso.
   if (contratoEmVigor) {
     avisos.push({
       campo: 'contrato',
