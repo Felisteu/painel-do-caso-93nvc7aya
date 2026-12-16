@@ -352,7 +352,8 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       const txtAc = textosPorPeca[idsAc[a]] || ''
       const mAc =
         /Sess[ãa]o Ordin[áa]ria realizada em (\d{1,2}) de ([a-zç]+) de (\d{4})/i.exec(txtAc) ||
-        /(\d{1,2}) de ([a-zç]+) de (\d{4})/i.exec(txtAc)
+        /(\d{1,2}) de ([a-zç]+) de (\d{4})/i.exec(txtAc) ||
+        /(\d{1,2})\s+DE\s+([A-ZÇ]+)\s+DO\s+ANO\s+DE\s+(\d{4})/i.exec(txtAc)
       if (mAc) {
         const MESES = {
           janeiro: '01',
