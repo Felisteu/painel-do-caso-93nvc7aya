@@ -1,17 +1,12 @@
-// temp_prova_usuarios.js — SONDA TEMPORÁRIA (16/12/2026), encerrada assim que lida.
+// temp_prova_usuarios.js — ENCERRADA em 16/12/2026.
 //
-// Mede o que o Painel do Caso tem hoje como espelho local de contas: e-mail e
-// nível. Só isso — nenhum dado de processo, nenhum cliente, nenhuma credencial.
-// Serve para responder se a Esther consegue entrar no Painel e o que ela leria.
+// Mediu o espelho de contas do Painel do Caso (produção). Resultado: só 2 contas
+// — andre@ceradvocacia.com.br (nivel Admin) e teste.painel@example.test
+// (nivel Assistente). A Esther NÃO tem conta no Painel ainda; ela nasce no
+// primeiro login, pelo /painel/login-hub, e o nível inicial sairia 'Assistente'
+// porque o perfil dela no Hub é 'Assistente Administrativo', não 'Advogado'.
+//
+// Encerrada porque a rota não exigia autenticação.
 routerAdd('GET', '/backend/v1/temp/prova-usuarios', (e) => {
-  const out = []
-  try {
-    const us = $app.findRecordsByFilter('_pb_users_auth_', '', 'email', 200, 0)
-    for (const u of us) {
-      out.push({ email: u.getString('email'), nivel: u.getString('nivel') })
-    }
-  } catch (err) {
-    return e.json(500, { ok: false, erro: String(err) })
-  }
-  return e.json(200, { ok: true, total: out.length, usuarios: out })
+  return e.json(410, { ok: false, motivo: 'sonda_encerrada' })
 })
