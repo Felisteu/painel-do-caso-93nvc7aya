@@ -344,7 +344,35 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       else if (reformou && !manteve) fato += ' — a decisão foi reformada'
       else if (reformou && manteve) fato += ' — parcialmente mantida e parcialmente reformada'
       else fato += ' — a sentença foi mantida'
-      passos.push({ data: '', fato: fato, id_pje: idsAc[a] })
+      // ⚠ 15/12: o acórdão não tem campo `data` na extração, mas o TEXTO da peça
+      // traz a sessão ("Sessão Ordinária realizada em 7 de outubro de 2026").
+      // Sem data o marco ia para o topo da linha do tempo e o cliente lia o
+      // julgamento ANTES da sentença. Extrai a data do texto da peça.
+      let dataAc = ''
+      const txtAc = textosPorPeca[idsAc[a]] || ''
+      const mAc =
+        /Sess[ãa]o Ordin[áa]ria realizada em (\d{1,2}) de ([a-zç]+) de (\d{4})/i.exec(txtAc) ||
+        /(\d{1,2}) de ([a-zç]+) de (\d{4})/i.exec(txtAc)
+      if (mAc) {
+        const MESES = {
+          janeiro: '01',
+          fevereiro: '02',
+          março: '03',
+          marco: '03',
+          abril: '04',
+          maio: '05',
+          junho: '06',
+          julho: '07',
+          agosto: '08',
+          setembro: '09',
+          outubro: '10',
+          novembro: '11',
+          dezembro: '12',
+        }
+        const mes = MESES[String(mAc[2]).toLowerCase()] || ''
+        if (mes) dataAc = mAc[3] + '-' + mes + '-' + String(mAc[1]).padStart(2, '0')
+      }
+      passos.push({ data: dataAc, fato: fato, id_pje: idsAc[a] })
     }
   }
 
@@ -407,7 +435,16 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       })
     }
   }
-  passos.sort((a, b2) => String(a.data).localeCompare(String(b2.data)))
+  // Sem data = vai para o FIM, nunca para o começo: o cliente lia o julgamento
+  // antes da sentença porque a string vazia ordenava primeiro.
+  passos.sort((a, b2) => {
+    const da = String(a.data || '')
+    const db = String(b2.data || '')
+    if (!da && !db) return 0
+    if (!da) return 1
+    if (!db) return -1
+    return da.localeCompare(db)
+  })
   const passosUnicos = semRepetir(passos)
 
   // ---------- 5. em discussão ----------
