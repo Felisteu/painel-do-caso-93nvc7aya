@@ -445,7 +445,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     // em discussão. Tema é o FATO em disputa ("nulidade do laudo pericial",
     // "adicional de periculosidade", "horas extras").
     if (
-      /^(art\.?\s*\d|artigo\s+\d|inciso|par[áa]grafo|§|lei\s+n|s[úu]mula|oj\s+\d|tema\s+\d|orienta[çc][ãa]o jurisprudencial)/i.test(
+      /^(art\.?\s*\d|artigo\s+\d|inciso|par[áa]grafo|§|lei\s+n|s[úu]mla|oj\s+\d|tema\s+\d|orienta[çc][ãa]o jurisprudencial)/i.test(
         t,
       )
     )
