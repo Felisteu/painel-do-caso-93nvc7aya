@@ -449,12 +449,6 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   for (let i = 0; i < refAc.length && emDiscussao.length < 4; i++) porDisc(refAc[i].txt)
   addFonte('em_discussao', refAc[0])
 
-  // ⚠ 15/12 (2ª correção: "em discussão" caía direto no
-  // `recurso_ordinario.o_que_pede` — que são os PEDIDOS da parte, não o que o
-  // tribunal está decidindo. No Ludival isso encheu a lista com 7 pedidos da
-  // inicial. A ordem certa: acórdão do RO → acórdão dos embargos → recurso
-  // ordinário (este só quando não há decisão de 2º grau).
-
   if (!emDiscussao.length) {
     const refEmb = todos('acordao_embargos_trt', 'o_que_o_trt_respondeu')
     for (let i = 0; i < refEmb.length && emDiscussao.length < 4; i++) porDisc(refEmb[i].txt)
@@ -489,7 +483,6 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
       porDisc(bruto)
     }
   }
-
   // ---------- 6. pendente ----------
   const pendente = []
   // PRELIMINARES contadas por ITEM (fragmento citado não conta).
