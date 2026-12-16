@@ -447,7 +447,16 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
   const refAc = todos('acordao_ro', 'o_que_foi_reformado')
   for (let i = 0; i < refAc.length && emDiscussao.length < 4; i++) porDisc(refAc[i].txt)
-  addFonte('em_discussao', refAc[0])
+  if (refAc.length) addFonte('em_discussao', refAc[0])
+
+  // ⚠ 15/12 (5ª correção, Ludival): sem acórdão do RO — só dos embargos — a
+  // frase do embargos fala de UM ponto e vem como parágrafo longo. O assunto
+  // real do recurso está em `teses_do_recurso`, que entra ANTES do embargos.
+  if (!emDiscussao.length) {
+    const tesesRec = todos('recurso_ordinario', 'teses_do_recurso')
+    for (let i = 0; i < tesesRec.length && emDiscussao.length < 4; i++) porDisc(tesesRec[i].txt)
+    if (tesesRec.length) addFonte('em_discussao', tesesRec[0])
+  }
 
   if (!emDiscussao.length) {
     const refEmb = todos('acordao_embargos_trt', 'o_que_o_trt_respondeu')
