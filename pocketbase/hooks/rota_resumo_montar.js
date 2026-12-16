@@ -216,18 +216,61 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const idsSent = Object.keys(sentPorPeca)
   const sentencasUnicas = []
   for (let i = 0; i < idsSent.length; i++) sentencasUnicas.push(sentPorPeca[idsSent[i]])
+  // ⚠ 15/12 (2ª correção, a partir do Ludival): a sentença entrava como
+  // "julgou os pedidos da inicial" — o cliente lia que houve sentença e não
+  // sabia o RESULTADO, que é a única coisa que ele quer saber. O extrator já
+  // traz `resultado_por_pedido` (deferido/indeferido + valor); agora isso vira
+  // o fato. A sentença DOS EMBARGOS é reconhecida pelo nome da peça e não se
+  // confunde com a sentença de mérito.
+  const proveitoDaSentenca = (bl) => {
+    const arr = val(bl.resultado_por_pedido)
+    const itens = Array.isArray(arr) ? arr : arr ? [arr] : []
+    const def = []
+    const ind = []
+    let total = 0
+    for (let i = 0; i < itens.length; i++) {
+      const it = itens[i]
+      if (!it || typeof it !== 'object') continue
+      const r = String(val(it.deferido_ou_indeferido) || '').toLowerCase()
+      const p = String(val(it.pedido) || '').trim()
+      const v = Number(val(it.valor) || 0)
+      if (!p) continue
+      if (r.indexOf('def') === 0 || r.indexOf('proced') === 0) {
+        def.push(p + (v ? ' (R$ ' + v.toFixed(2) + ')' : ''))
+        total += v
+      } else if (r.indexOf('inde') === 0 || r.indexOf('improced') === 0) {
+        ind.push(p)
+      }
+    }
+    return { def: def, ind: ind, total: total }
+  }
   const dataVista = {}
   for (let i = 0; i < sentencasUnicas.length; i++) {
     const bl = sentencasUnicas[i].b
+    const ex = sentencasUnicas[i].ex
     const d = String(val(bl.data) || '').slice(0, 10)
-    const chave = d || sentencasUnicas[i].ex.id_pje
+    const chave = d || ex.id_pje
     if (dataVista[chave]) continue
     dataVista[chave] = true
-    passos.push({
-      data: d,
-      fato: 'Sentença publicada — julgou os pedidos da inicial',
-      id_pje: sentencasUnicas[i].ex.id_pje,
-    })
+    const nomePeca = String(ex.nome_arquivo || '').toLowerCase()
+    const ehEmbargos = nomePeca.indexOf('embargos') !== -1
+    const rp = proveitoDaSentenca(bl)
+    let fato
+    if (ehEmbargos) {
+      fato = 'Sentença dos embargos de declaração publicada'
+      if (rp.def.length) fato += ' — acolheu: ' + rp.def.slice(0, 2).join('; ')
+    } else {
+      fato = 'Sentença de mérito publicada'
+      if (rp.def.length) {
+        fato += ' — deferiu: ' + rp.def.slice(0, 3).join('; ')
+        if (rp.total) fato += ' — condenação somando R$ ' + rp.total.toFixed(2)
+      } else if (rp.ind.length) {
+        fato += ' — indeferiu: ' + rp.ind.slice(0, 3).join('; ')
+      } else {
+        fato += ' — o resultado precisa ser conferido na peça'
+      }
+    }
+    passos.push({ data: d, fato: fato, id_pje: ex.id_pje })
   }
 
   // ACÓRDÃO: um marco por PEÇA, não por bloco.
@@ -353,6 +396,19 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   const refAc = todos('acordao_ro', 'o_que_foi_reformado')
   for (let i = 0; i < refAc.length && emDiscussao.length < 4; i++) porDisc(refAc[i].txt)
   addFonte('em_discussao', refAc[0])
+
+  // ⚠ 15/12 (2ª correção, a partir do Ludival): "em discussão" caía direto no
+  // `recurso_ordinario.o_que_pede` — que são os PEDIDOS da parte, não o que o
+  // tribunal está decidindo. No Ludival isso encheu a lista com 7 pedidos da
+  // inicial. A ordem certa: acórdão do RO → acórdão dos embargos → recurso
+  // ordinário (este só quando não há decisão de 2º grau).
+
+  if (!emDiscussao.length) {
+    const refEmb = todos('acordao_embargos_trt', 'o_que_o_trt_respondeu')
+    for (let i = 0; i < refEmb.length && emDiscussao.length < 4; i++) porDisc(refEmb[i].txt)
+    if (refEmb.length) addFonte('em_discussao', refEmb[0])
+  }
+
   if (!emDiscussao.length) {
     const ro = todos('recurso_ordinario', 'o_que_pede')
     for (let i = 0; i < ro.length && emDiscussao.length < 2; i++) {
@@ -455,14 +511,20 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   if (!proximos.length) proximos.push({ passo: 'O processo segue o curso normal', base: '' })
 
   // ---------- 8. fase ----------
+  // ⚠ 15/12 (Ludival): a ordem estava errada. O processo tinha acórdão dos
+  // embargos e aparecia como "Sentença publicada" — a sentença é de julho e o
+  // TRT já julgou em outubro. A fase tem que refletir o ato MAIS RECENTE, não
+  // o mais forte: acórdão > sentença. E o acórdão dos embargos conta como
+  // acórdão.
   let fase = 'Em andamento'
   const ultimaAdmiss = leituraAdmiss.length ? leituraAdmiss[leituraAdmiss.length - 1] : null
+  const acordaosTodos = acordaos.length + blocosDe('acordao_embargos_trt').length
   if (ultimaAdmiss && /subiu para o TST/i.test(ultimaAdmiss.conclusao)) {
     fase = 'Em recurso para o TST — aguardando julgamento'
-  } else if (acordaos.length) {
-    fase = 'Em fase de recurso'
+  } else if (acordaosTodos) {
+    fase = 'Julgado em 2ª instância — em fase de recurso'
   } else if (sentencasUnicas.length) {
-    fase = 'Sentença publicada'
+    fase = 'Sentença publicada — aguardando recurso'
   }
 
   // ---------- 9. texto para conversa (é o que a Marli cita) ----------
