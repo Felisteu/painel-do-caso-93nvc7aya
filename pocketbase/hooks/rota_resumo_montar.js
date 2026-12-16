@@ -222,48 +222,88 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   // traz `resultado_por_pedido` (deferido/indeferido + valor); agora isso vira
   // o fato. A sentença DOS EMBARGOS é reconhecida pelo nome da peça e não se
   // confunde com a sentença de mérito.
-  const proveitoDaSentenca = (bl) => {
-    const arr = val(bl.resultado_por_pedido)
-    const itens = Array.isArray(arr) ? arr : arr ? [arr] : []
+  // ⚠ 15/12 (3ª correção, a partir do Cristiano): a peça rotulada `sentenca`
+  // mistura SENTENÇA DE MÉRITO e SENTENÇA DOS EMBARGOS. No Cristiano a
+  // "Sentença.pdf" (16 pg) é o mérito de 22/10/2024 e a "Sentença.pdf" (3 pg)
+  // de 16/11/2024 é a decisão dos embargos — as duas com a mesma chave, e as
+  // duas viravam "deferiu FGTS" ou "deferiu periculosidade" conforme o bloco
+  // escolhido. Agora o resultado é juntado de TODOS os blocos da peça e o tipo
+  // é decidido pelo texto do dispositivo.
+  const proveitoDaSentenca = (blocos) => {
     const def = []
     const ind = []
     let total = 0
-    for (let i = 0; i < itens.length; i++) {
-      const it = itens[i]
-      if (!it || typeof it !== 'object') continue
-      const r = String(val(it.deferido_ou_indeferido) || '').toLowerCase()
-      const p = String(val(it.pedido) || '').trim()
-      const v = Number(val(it.valor) || 0)
-      if (!p) continue
-      if (r.indexOf('def') === 0 || r.indexOf('proced') === 0) {
-        def.push(p + (v ? ' (R$ ' + v.toFixed(2) + ')' : ''))
-        total += v
-      } else if (r.indexOf('inde') === 0 || r.indexOf('improced') === 0) {
-        ind.push(p)
+    const vistosD = {}
+    const vistosI = {}
+    let textoDisp = ''
+    for (let z = 0; z < blocos.length; z++) {
+      const bl = blocos[z]
+      const dv = String(val(bl.dispositivo) || '')
+      if (dv.length > textoDisp.length) textoDisp = dv
+      const arr = val(bl.resultado_por_pedido)
+      const itens = Array.isArray(arr) ? arr : arr ? [arr] : []
+      for (let i = 0; i < itens.length; i++) {
+        const it = itens[i]
+        if (!it || typeof it !== 'object') continue
+        const r = String(val(it.deferido_ou_indeferido) || '').toLowerCase()
+        const p = String(val(it.pedido) || '').trim()
+        const v = Number(val(it.valor) || 0)
+        if (!p) continue
+        const k = p.toLowerCase().slice(0, 60)
+        if (r.indexOf('def') === 0 || r.indexOf('proced') === 0) {
+          if (vistosD[k]) continue
+          vistosD[k] = true
+          def.push(p + (v ? ' (R$ ' + v.toFixed(2) + ')' : ''))
+          total += v
+        } else if (r.indexOf('inde') === 0 || r.indexOf('improced') === 0) {
+          if (vistosI[k]) continue
+          vistosI[k] = true
+          ind.push(p)
+        }
       }
     }
-    return { def: def, ind: ind, total: total }
+    return { def: def, ind: ind, total: total, texto: textoDisp }
   }
+  const ehEmbargosTexto = (t) =>
+    /embargos de declara[cç][aã]o|conhe[cç]o dos embargos|sanando.{0,40}v[ií]cios/i.test(
+      String(t || ''),
+    )
   const dataVista = {}
   for (let i = 0; i < sentencasUnicas.length; i++) {
-    const bl = sentencasUnicas[i].b
     const ex = sentencasUnicas[i].ex
-    const d = String(val(bl.data) || '').slice(0, 10)
+    const blocosDaPeca = []
+    for (let z = 0; z < sentencas.length; z++) {
+      if (String(sentencas[z].ex.id_pje || '') !== String(ex.id_pje || '')) continue
+      blocosDaPeca.push(sentencas[z].b)
+    }
+    // data mais confiável: a do bloco que tem data de assinatura/publicação
+    let d = ''
+    for (let z = 0; z < blocosDaPeca.length; z++) {
+      const dd = String(val(blocosDaPeca[z].data) || '').slice(0, 10)
+      if (dd && dd.length === 10) {
+        if (!d || dd > d) d = dd
+      }
+    }
     const chave = d || ex.id_pje
     if (dataVista[chave]) continue
     dataVista[chave] = true
+    const rp = proveitoDaSentenca(blocosDaPeca)
     const nomePeca = String(ex.nome_arquivo || '').toLowerCase()
-    const ehEmbargos = nomePeca.indexOf('embargos') !== -1
-    const rp = proveitoDaSentenca(bl)
+    const ehEmbargos =
+      nomePeca.indexOf('embargos') !== -1 ||
+      ehEmbargosTexto(rp.texto) ||
+      ehEmbargosTexto(String(val(sentencasUnicas[i].b.dispositivo) || ''))
     let fato
     if (ehEmbargos) {
-      fato = 'Sentença dos embargos de declaração publicada'
-      if (rp.def.length) fato += ' — acolheu: ' + rp.def.slice(0, 2).join('; ')
+      fato = 'Decisão dos embargos de declaração publicada'
+      if (rp.def.length) fato += ' — acolheu em parte: ' + rp.def.slice(0, 2).join('; ')
+      else if (rp.ind.length) fato += ' — rejeitou: ' + rp.ind.slice(0, 2).join('; ')
     } else {
       fato = 'Sentença de mérito publicada'
       if (rp.def.length) {
-        fato += ' — deferiu: ' + rp.def.slice(0, 3).join('; ')
-        if (rp.total) fato += ' — condenação somando R$ ' + rp.total.toFixed(2)
+        fato += ' — deferiu: ' + rp.def.slice(0, 4).join('; ')
+        if (rp.total) fato += ' — valores somando R$ ' + rp.total.toFixed(2)
+        if (rp.ind.length) fato += ' — indeferiu: ' + rp.ind.slice(0, 2).join('; ')
       } else if (rp.ind.length) {
         fato += ' — indeferiu: ' + rp.ind.slice(0, 3).join('; ')
       } else {
@@ -373,6 +413,16 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   // ---------- 5. em discussão ----------
   const emDiscussao = []
   const vistoDisc = {}
+  // ⚠ 15/12 (4ª correção, a partir do Ludival): o campo `o_que_o_trt_respondeu`
+  // e o `o_que_foi_reformado` trazem a FRASE DO DISPOSITIVO ("Nego provimento",
+  // "Recursos não providos"), não o ASSUNTO da discussão. O assunto está em
+  // `teses_do_recurso` / `teses_de_defesa` / `o_que_foi_mantido`. Se a frase
+  // começa com verbo de julgamento, ela não é assunto — serve para a linha do
+  // tempo, não para "em discussão".
+  const ehFraseDeDispositivo = (t) =>
+    /^(nego|negar|nego-lhe|dou|dar|conhe[cç]o|rejeito|acolho|julgo|recursos? (n[ãa]o )?provid|provimento|n[ãa]o provid|negar-lhes|em negar)/i.test(
+      String(t || '').trim(),
+    )
   const porDisc = (txt) => {
     // objeto virava "[object Object]" no texto do cliente. Desembrulha.
     let bruto = txt
@@ -388,6 +438,8 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
     if (t === '[object Object]') return
     // "Nada a reformar" e afins não são assunto em discussão — são ausência dele.
     if (/^nada a reformar|^sem reforma|^nada a (decidir|prover)/i.test(t)) return
+    // frase de dispositivo: fala do RESULTADO, não do assunto
+    if (ehFraseDeDispositivo(t)) return
     const k = t.toLowerCase().slice(0, 70)
     if (vistoDisc[k]) return
     vistoDisc[k] = true
@@ -397,7 +449,7 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   for (let i = 0; i < refAc.length && emDiscussao.length < 4; i++) porDisc(refAc[i].txt)
   addFonte('em_discussao', refAc[0])
 
-  // ⚠ 15/12 (2ª correção, a partir do Ludival): "em discussão" caía direto no
+  // ⚠ 15/12 (2ª correção: "em discussão" caía direto no
   // `recurso_ordinario.o_que_pede` — que são os PEDIDOS da parte, não o que o
   // tribunal está decidindo. No Ludival isso encheu a lista com 7 pedidos da
   // inicial. A ordem certa: acórdão do RO → acórdão dos embargos → recurso
