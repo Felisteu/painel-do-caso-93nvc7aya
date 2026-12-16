@@ -534,6 +534,11 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   }
 
   // ---------- 7. próximos passos ----------
+  // acordaosTodos declarado AQUI: era usado abaixo antes de existir, o que dava
+  // "Cannot access a variable before initialization" e derrubava a rota inteira
+  // no Ludival (que tem acórdão). O Cristiano não quebrava porque não chega
+  // nesse ramo.
+  const acordaosTodos = acordaos.length + blocosDe('acordao_embargos_trt').length
   const proximos = []
   for (let i = 0; i < leituraAdmiss.length; i++) {
     const c = String(leituraAdmiss[i].conclusao || '').toLowerCase()
@@ -590,7 +595,6 @@ routerAdd('POST', '/backend/v1/painel/resumo/montar', (e) => {
   // acórdão.
   let fase = 'Em andamento'
   const ultimaAdmiss = leituraAdmiss.length ? leituraAdmiss[leituraAdmiss.length - 1] : null
-  const acordaosTodos = acordaos.length + blocosDe('acordao_embargos_trt').length
   if (ultimaAdmiss && /subiu para o TST/i.test(ultimaAdmiss.conclusao)) {
     fase = 'Em recurso para o TST — aguardando julgamento'
   } else if (acordaosTodos) {
