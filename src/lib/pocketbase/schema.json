@@ -29,30 +29,21 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "nivel",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "Admin",
-            "Advogado",
-            "Assistente"
-          ]
+          "selectValues": ["Admin", "Advogado", "Assistente"]
         }
       ],
       "indexes": [
@@ -154,19 +145,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "proximos_passos",
@@ -223,9 +209,7 @@
           "system": false
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_painel_resumo_cnj ON painel_resumos (cnj)"]
     },
     {
       "name": "painel_anotacoes",
@@ -249,11 +233,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Fato informado",
-            "Preferência do cliente",
-            "Decisão confirmada"
-          ]
+          "selectValues": ["Fato informado", "Preferência do cliente", "Decisão confirmada"]
         },
         {
           "name": "texto",
@@ -278,19 +258,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -338,24 +313,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"
-      ]
+      "indexes": ["CREATE INDEX idx_painel_restrito_cnj ON painel_restrito (cnj)"]
     },
     {
       "name": "painel_linha_tempo",
@@ -385,14 +353,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Publicação",
-            "Audiência",
-            "Prazo",
-            "Peça",
-            "Anotação",
-            "Outro"
-          ]
+          "selectValues": ["Publicação", "Audiência", "Prazo", "Peça", "Anotação", "Outro"]
         },
         {
           "name": "titulo",
@@ -441,19 +402,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -664,19 +620,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "contrato_em_vigor",
@@ -721,9 +672,7 @@
           "system": false
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX `idx_painel_ficha_cnj` ON `painel_ficha` (cnj)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX `idx_painel_ficha_cnj` ON `painel_ficha` (cnj)"]
     },
     {
       "name": "painel_publicacao",
@@ -771,24 +720,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX `idx_painel_pub_cnj` ON `painel_publicacao` (cnj)"
-      ]
+      "indexes": ["CREATE INDEX `idx_painel_pub_cnj` ON `painel_publicacao` (cnj)"]
     },
     {
       "name": "painel_pedidos",
@@ -824,12 +766,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "Mérito",
-            "Obrigação de pagar",
-            "Obrigação de fazer",
-            "Padrão"
-          ]
+          "selectValues": ["Mérito", "Obrigação de pagar", "Obrigação de fazer", "Padrão"]
         },
         {
           "name": "valor",
@@ -842,11 +779,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "A definir",
-            "Sim",
-            "Não"
-          ]
+          "selectValues": ["A definir", "Sim", "Não"]
         },
         {
           "name": "status",
@@ -899,10 +832,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "Extração",
-            "Manual"
-          ]
+          "selectValues": ["Extração", "Manual"]
         },
         {
           "name": "id_pje",
@@ -933,19 +863,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -983,24 +908,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Laudo",
-            "Sentença",
-            "Acórdão",
-            "TST"
-          ]
+          "selectValues": ["Laudo", "Sentença", "Acórdão", "TST"]
         },
         {
           "name": "decisao",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "Confirmado (manteve)",
-            "Alterado",
-            "Não objeto",
-            "Pendente"
-          ]
+          "selectValues": ["Confirmado (manteve)", "Alterado", "Não objeto", "Pendente"]
         },
         {
           "name": "resultado",
@@ -1038,10 +953,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "Extração",
-            "Manual"
-          ]
+          "selectValues": ["Extração", "Manual"]
         },
         {
           "name": "autor",
@@ -1054,19 +966,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
